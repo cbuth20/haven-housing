@@ -1,0 +1,129 @@
+import { supabase } from '@/lib/supabase'
+import { getAuthHeaders } from '@/lib/auth-headers'
+import type {
+  PartnerCompany,
+  PartnerInvitee,
+  PartnerInviteResult,
+  PartnerRole,
+  PartnerTeamMember,
+  Referral,
+} from '@/types/partner'
+
+// Reads go straight to Supabase and are limited by row level security.
+// Writes go through Netlify functions, which decide company and role server-side.
+
+/** Must not exceed PARTNER_INVITE_BATCH_LIMIT in netlify/functions/utils/validation.ts. */
+const INVITE_CHUNK_SIZE = 10
+
+async function post<T>(endpoint: string, body: unknown): Promise<T> {
+  const response = await fetch(`/.netlify/functions/${endpoint}`, {
+    method: 'POST',
+    headers: await getAuthHeaders(),
+    body: JSON.stringify(body),
+  })
+
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) {
+    throw new Error(data.message || 'Request failed')
+  }
+  return data as T
+}
+
+export async function fetchCompanies(): Promise<PartnerCompany[]> {
+  const { data, error } = await supabase.from('partner_companies').select('*').order('name')
+  if (error) throw new Error(error.message)
+  return data ?? []
+}
+
+export async function fetchTeam(companyId: string): Promise<PartnerTeamMember[]> {
+  const { data, error } = await supabase
+    .from('partner_members')
+    .select('user_id, company_id, role, created_at, user_profiles(email, full_name, is_onboarded)')
+    .eq('company_id', companyId)
+    .order('created_at')
+
+  if (error) throw new Error(error.message)
+
+  return (data ?? []).map((row) => {
+    const profile = row.user_profiles as unknown as {
+      email: string
+      full_name: string | null
+      is_onboarded: boolean
+    } | null
+    return {
+      id: row.user_id,
+      company_id: row.company_id,
+      role: row.role as PartnerRole,
+      email: profile?.email ?? '',
+      full_name: profile?.full_name ?? null,
+      is_onboarded: profile?.is_onboarded ?? false,
+      joined_at: row.created_at,
+    }
+  })
+}
+
+/** Referrals the signed-in user is allowed to see, newest first. */
+export async function fetchReferrals(): Promise<Referral[]> {
+  const { data, error } = await supabase
+    .from('referrals')
+    .select('*')
+    .order('created_at', { ascending: false })
+  if (error) throw new Error(error.message)
+  return data ?? []
+}
+
+export async function createCompany(input: {
+  name: string
+  salesforce_account_id?: string
+}): Promise<PartnerCompany> {
+  const { company } = await post<{ company: PartnerCompany }>('partner-companies-create', input)
+  return company
+}
+
+export async function updateCompany(
+  id: string,
+  changes: Partial<Pick<PartnerCompany, 'name' | 'salesforce_account_id' | 'is_active'>>
+): Promise<PartnerCompany> {
+  const { company } = await post<{ company: PartnerCompany }>('partner-companies-update', {
+    id,
+    ...changes,
+  })
+  return company
+}
+
+/**
+ * Invites a list of people. Long lists are sent in chunks so no single request
+ * runs long; a chunk that fails outright is reported per person rather than
+ * aborting the rest.
+ *
+ * `companyId` is only used for Haven admins. Company admins always invite to
+ * their own company.
+ */
+export async function inviteMembers(
+  people: PartnerInvitee[],
+  companyId?: string,
+  onProgress?: (done: number, total: number) => void
+): Promise<PartnerInviteResult[]> {
+  const results: PartnerInviteResult[] = []
+
+  for (let i = 0; i < people.length; i += INVITE_CHUNK_SIZE) {
+    const chunk = people.slice(i, i + INVITE_CHUNK_SIZE)
+    try {
+      const response = await post<{ results: PartnerInviteResult[] }>('partner-members-invite', {
+        company_id: companyId,
+        members: chunk,
+      })
+      results.push(...response.results)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Request failed'
+      results.push(...chunk.map((p) => ({ email: p.email, status: 'failed' as const, message })))
+    }
+    onProgress?.(Math.min(i + INVITE_CHUNK_SIZE, people.length), people.length)
+  }
+
+  return results
+}
+
+export async function removeMember(userId: string): Promise<void> {
+  await post('partner-members-remove', { user_id: userId })
+}

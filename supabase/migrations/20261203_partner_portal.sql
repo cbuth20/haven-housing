@@ -1,0 +1,166 @@
+-- Partner referral portal: companies, memberships and referrals.
+--
+-- Access model
+--   * A partner company has members. Each member is a 'member' or an 'admin'
+--     of exactly one company.
+--   * Members see only the referrals they submitted. Company admins see every
+--     referral for their company. Haven admins (user_profiles.role = 'admin')
+--     see everything.
+--   * Browser clients are read-only on these tables. Every write goes through
+--     a Netlify function using the service role, so company and role are
+--     always decided server-side.
+--
+-- Membership lives in its own table rather than on user_profiles because the
+-- "Users can update own profile" policy lets a user edit their own profile
+-- row; a company_id column there could be changed by the user.
+
+-- ---------------------------------------------------------------------------
+-- Tables
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE partner_companies (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  name TEXT NOT NULL,
+  -- Salesforce Account this company maps to. Filled in once the Salesforce
+  -- side exists.
+  salesforce_account_id TEXT UNIQUE,
+  is_active BOOLEAN NOT NULL DEFAULT true,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX partner_companies_name_key ON partner_companies (lower(name));
+
+CREATE TABLE partner_members (
+  -- One company per user: the user id is the primary key.
+  user_id UUID PRIMARY KEY REFERENCES user_profiles(id) ON DELETE CASCADE,
+  company_id UUID NOT NULL REFERENCES partner_companies(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('member', 'admin')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX partner_members_company_id_idx ON partner_members (company_id);
+
+CREATE TABLE referrals (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  company_id UUID NOT NULL REFERENCES partner_companies(id) ON DELETE RESTRICT,
+  -- Kept when the submitter's account is removed, so the company's history
+  -- and rebate totals stay intact.
+  submitted_by UUID REFERENCES user_profiles(id) ON DELETE SET NULL,
+  claim_number TEXT,
+  -- Remaining form fields. Promoted to columns once the form is final.
+  form_data JSONB NOT NULL DEFAULT '{}'::jsonb,
+  -- Mirrors the Salesforce status; values are set by the sync.
+  status TEXT NOT NULL DEFAULT 'submitted',
+  salesforce_case_id TEXT UNIQUE,
+  salesforce_synced_at TIMESTAMPTZ,
+  salesforce_sync_error TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX referrals_company_id_idx ON referrals (company_id, created_at DESC);
+CREATE INDEX referrals_submitted_by_idx ON referrals (submitted_by, created_at DESC);
+
+CREATE TRIGGER update_partner_companies_updated_at BEFORE UPDATE ON partner_companies
+  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+CREATE TRIGGER update_referrals_updated_at BEFORE UPDATE ON referrals
+  FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+-- ---------------------------------------------------------------------------
+-- Helper functions
+-- SECURITY DEFINER so policies can read partner_members without recursing
+-- into that table's own policies.
+-- ---------------------------------------------------------------------------
+
+-- The caller's company, or NULL when they have none or it is deactivated.
+CREATE OR REPLACE FUNCTION current_partner_company_id()
+RETURNS UUID AS $$
+  SELECT m.company_id
+  FROM partner_members m
+  JOIN partner_companies c ON c.id = m.company_id
+  WHERE m.user_id = auth.uid() AND c.is_active
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+
+-- True when the caller is an admin of an active partner company.
+CREATE OR REPLACE FUNCTION is_partner_admin()
+RETURNS BOOLEAN AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM partner_members m
+    JOIN partner_companies c ON c.id = m.company_id
+    WHERE m.user_id = auth.uid() AND m.role = 'admin' AND c.is_active
+  )
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+
+-- True when the caller is a partner admin and `profile_id` is on their team.
+-- A function rather than an inline subquery because the policy that uses it
+-- sits on user_profiles, which anonymous visitors can query: an inline
+-- reference to partner_members would fail their permission check.
+CREATE OR REPLACE FUNCTION is_partner_admin_of(profile_id UUID)
+RETURNS BOOLEAN AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM partner_members me
+    JOIN partner_companies c ON c.id = me.company_id
+    JOIN partner_members them ON them.company_id = me.company_id
+    WHERE me.user_id = auth.uid()
+      AND me.role = 'admin'
+      AND c.is_active
+      AND them.user_id = profile_id
+  )
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
+
+-- ---------------------------------------------------------------------------
+-- Row level security
+-- ---------------------------------------------------------------------------
+
+ALTER TABLE partner_companies ENABLE ROW LEVEL SECURITY;
+ALTER TABLE partner_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE referrals ENABLE ROW LEVEL SECURITY;
+
+-- Read-only for browser clients; nothing at all for anonymous visitors.
+REVOKE ALL ON partner_companies, partner_members, referrals FROM anon;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON partner_companies, partner_members, referrals FROM authenticated;
+GRANT SELECT ON partner_companies, partner_members, referrals TO authenticated;
+
+-- Companies
+CREATE POLICY "Haven admins can view all partner companies"
+  ON partner_companies FOR SELECT
+  USING (is_admin());
+
+CREATE POLICY "Members can view own partner company"
+  ON partner_companies FOR SELECT
+  USING (id = current_partner_company_id());
+
+-- Memberships
+CREATE POLICY "Haven admins can view all partner members"
+  ON partner_members FOR SELECT
+  USING (is_admin());
+
+CREATE POLICY "Users can view own partner membership"
+  ON partner_members FOR SELECT
+  USING (user_id = auth.uid());
+
+CREATE POLICY "Partner admins can view own company members"
+  ON partner_members FOR SELECT
+  USING (is_partner_admin() AND company_id = current_partner_company_id());
+
+-- Referrals
+CREATE POLICY "Haven admins can view all referrals"
+  ON referrals FOR SELECT
+  USING (is_admin());
+
+CREATE POLICY "Members can view own referrals"
+  ON referrals FOR SELECT
+  USING (submitted_by = auth.uid() AND company_id = current_partner_company_id());
+
+CREATE POLICY "Partner admins can view own company referrals"
+  ON referrals FOR SELECT
+  USING (is_partner_admin() AND company_id = current_partner_company_id());
+
+-- Company admins need their team's names and emails for the Team page.
+CREATE POLICY "Partner admins can view own company profiles"
+  ON user_profiles FOR SELECT
+  USING (is_partner_admin_of(id));

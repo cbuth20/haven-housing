@@ -4,6 +4,8 @@ import { useState, useEffect, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { useAuth } from '@/hooks/useAuth'
+import { supabase } from '@/lib/supabase'
+import { getLandingPath } from '@/lib/landing-path'
 import { Button } from '@/components/common/Button'
 import { Input } from '@/components/common/Input'
 
@@ -17,9 +19,24 @@ function LoginContent() {
   const [error, setError] = useState('')
 
   // Redirect when authenticated (after signIn or if already logged in)
+  // Partner company users land in the portal; everyone else on the home page.
   useEffect(() => {
-    if (isAuthenticated) {
-      router.push('/')
+    if (!isAuthenticated) return
+
+    let canceled = false
+    supabase.auth
+      .getSession()
+      .then(async ({ data: { session } }) => {
+        const path = session?.user ? await getLandingPath(session.user.id) : '/'
+        // Staff keep landing on the home page, as before.
+        if (!canceled) router.push(path === '/portal' ? path : '/')
+      })
+      .catch(() => {
+        if (!canceled) router.push('/')
+      })
+
+    return () => {
+      canceled = true
     }
   }, [isAuthenticated, router])
 

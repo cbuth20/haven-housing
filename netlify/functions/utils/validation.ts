@@ -117,3 +117,40 @@ export const CreateUserSchema = z.object({
 )
 
 export type CreateUserInput = z.infer<typeof CreateUserSchema>
+
+// Partner portal schemas
+const emptyToNull = (val: unknown) => (typeof val === 'string' && val.trim() === '' ? null : val)
+
+export const PartnerCompanyCreateSchema = z.object({
+  name: z.string().trim().min(1, 'Company name is required').max(200),
+  salesforce_account_id: z.preprocess(emptyToNull, z.string().trim().max(18).nullable().optional()),
+})
+
+export const PartnerCompanyUpdateSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().trim().min(1).max(200).optional(),
+  salesforce_account_id: z.preprocess(emptyToNull, z.string().trim().max(18).nullable().optional()),
+  is_active: z.boolean().optional(),
+})
+
+/** Largest invite batch one request may carry; the client sends longer lists in chunks. */
+export const PARTNER_INVITE_BATCH_LIMIT = 25
+
+export const PartnerInviteSchema = z.object({
+  // Required for Haven admins; ignored for company admins, who can only invite to their own company.
+  company_id: z.string().uuid().optional(),
+  members: z
+    .array(
+      z.object({
+        email: z.string().trim().toLowerCase().email('Invalid email address'),
+        full_name: z.string().trim().max(200).optional().default(''),
+        role: z.enum(['member', 'admin']).optional().default('member'),
+      })
+    )
+    .min(1, 'At least one person is required')
+    .max(PARTNER_INVITE_BATCH_LIMIT),
+})
+
+export const PartnerMemberRemoveSchema = z.object({
+  user_id: z.string().uuid(),
+})

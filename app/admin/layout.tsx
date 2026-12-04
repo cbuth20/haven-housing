@@ -14,6 +14,7 @@ import {
   Cog6ToothIcon,
   ChartBarIcon,
   UserCircleIcon,
+  BriefcaseIcon,
   Bars3Icon,
   XMarkIcon,
 } from '@heroicons/react/24/outline'
@@ -79,6 +80,12 @@ export default function AdminLayout({
       href: '/admin/users',
       icon: UsersIcon,
       current: pathname === '/admin/users',
+    },
+    {
+      name: 'Partners',
+      href: '/admin/partners',
+      icon: BriefcaseIcon,
+      current: pathname === '/admin/partners',
     },
     {
       name: 'Profile',

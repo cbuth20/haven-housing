@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
+import { getLandingPath } from '@/lib/landing-path'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { Suspense } from 'react'
 
@@ -46,6 +47,10 @@ function CallbackContent() {
             router.push('/onboard')
             return
           }
+
+          // Haven staff go to the admin dashboard, partner users to the portal.
+          router.push(await getLandingPath(user.id))
+          return
         }
 
         router.push('/admin')

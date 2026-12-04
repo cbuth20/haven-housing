@@ -1,0 +1,192 @@
+import { randomUUID } from 'crypto'
+import { supabaseAdmin } from './supabase-client'
+import { sendInvitationEmail } from './email-service'
+
+export type PartnerRole = 'member' | 'admin'
+
+export interface PartnerInviteInput {
+  email: string
+  full_name: string
+  role: PartnerRole
+}
+
+export interface PartnerInviteResult {
+  email: string
+  /**
+   * invited        - new account created and invitation emailed
+   * added_existing - the person already had an account; it now has portal access
+   * skipped        - nothing changed (see message)
+   * failed         - an error occurred; nothing was left half-created
+   */
+  status: 'invited' | 'added_existing' | 'skipped' | 'failed'
+  message?: string
+}
+
+export interface CallerMembership {
+  company_id: string
+  role: PartnerRole
+  company_is_active: boolean
+}
+
+/** The caller's partner membership, or null when they have none. */
+export async function getMembership(userId: string): Promise<CallerMembership | null> {
+  const { data } = await supabaseAdmin
+    .from('partner_members')
+    .select('company_id, role, partner_companies(is_active)')
+    .eq('user_id', userId)
+    .maybeSingle()
+
+  if (!data) return null
+
+  // PostgREST returns a to-one embed as an object, but the generated type is loose.
+  const company = data.partner_companies as unknown as { is_active: boolean } | null
+  return {
+    company_id: data.company_id,
+    role: data.role as PartnerRole,
+    company_is_active: company?.is_active ?? false,
+  }
+}
+
+function getAppUrl(): string {
+  return process.env.URL || process.env.NEXT_PUBLIC_APP_URL || 'https://havenhousingsolutions.com'
+}
+
+/** The profile row is created by the on_auth_user_created trigger; wait for it. */
+async function waitForProfile(userId: string, fullName: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (attempt > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
+    const { data } = await supabaseAdmin
+      .from('user_profiles')
+      .update({ full_name: fullName })
+      .eq('id', userId)
+      .select('id')
+      .maybeSingle()
+    if (data) return true
+  }
+  return false
+}
+
+/**
+ * Gives one person access to a partner company's portal.
+ *
+ * New email addresses get an account plus an emailed sign-in link, the same way
+ * Haven admins are invited. Existing accounts are attached to the company
+ * without a new email.
+ */
+export async function inviteToCompany(
+  companyId: string,
+  input: PartnerInviteInput
+): Promise<PartnerInviteResult> {
+  const email = input.email.trim().toLowerCase()
+  const fullName = input.full_name.trim() || email.split('@')[0]
+
+  try {
+    const { data: existing } = await supabaseAdmin
+      .from('user_profiles')
+      .select('id, role')
+      .eq('email', email)
+      .maybeSingle()
+
+    if (existing) {
+      if (existing.role === 'admin') {
+        return { email, status: 'skipped', message: 'This is a Haven staff account' }
+      }
+
+      const { data: membership } = await supabaseAdmin
+        .from('partner_members')
+        .select('company_id')
+        .eq('user_id', existing.id)
+        .maybeSingle()
+
+      if (membership) {
+        return {
+          email,
+          status: 'skipped',
+          message:
+            membership.company_id === companyId
+              ? 'Already on this team'
+              : 'Already has portal access with another company',
+        }
+      }
+
+      const { error: memberError } = await supabaseAdmin
+        .from('partner_members')
+        .insert({ user_id: existing.id, company_id: companyId, role: input.role })
+
+      if (memberError) {
+        console.error('Failed to add existing user to company:', memberError)
+        return { email, status: 'failed', message: 'Could not add this person' }
+      }
+
+      return {
+        email,
+        status: 'added_existing',
+        message: 'Already had an account; they can sign in with their existing password',
+      }
+    }
+
+    // New person: create the account with a throwaway password. They set their
+    // own on the onboarding page after following the emailed link.
+    const { data: authUser, error: authError } = await supabaseAdmin.auth.admin.createUser({
+      email,
+      password: randomUUID(),
+      email_confirm: true,
+      user_metadata: { full_name: fullName },
+    })
+
+    if (authError || !authUser.user) {
+      console.error('Failed to create partner user:', authError)
+      return { email, status: 'failed', message: 'Could not create the account' }
+    }
+
+    const userId = authUser.user.id
+
+    const rollback = async () => {
+      await supabaseAdmin.auth.admin.deleteUser(userId)
+    }
+
+    if (!(await waitForProfile(userId, fullName))) {
+      await rollback()
+      return { email, status: 'failed', message: 'Could not create the account' }
+    }
+
+    const { error: memberError } = await supabaseAdmin
+      .from('partner_members')
+      .insert({ user_id: userId, company_id: companyId, role: input.role })
+
+    if (memberError) {
+      console.error('Failed to create partner membership:', memberError)
+      await rollback()
+      return { email, status: 'failed', message: 'Could not add this person' }
+    }
+
+    const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
+      type: 'magiclink',
+      email,
+    })
+
+    if (linkError || !linkData?.properties?.hashed_token) {
+      console.error('Failed to generate partner invitation link:', linkError)
+      await rollback()
+      return { email, status: 'failed', message: 'Could not create the invitation link' }
+    }
+
+    const magicLink = `${getAppUrl()}/auth/callback?token_hash=${linkData.properties.hashed_token}&type=magiclink`
+    const emailResult = await sendInvitationEmail({ to: email, fullName, magicLink })
+
+    if (!emailResult.success) {
+      return {
+        email,
+        status: 'invited',
+        message: 'Account created, but the invitation email failed to send',
+      }
+    }
+
+    return { email, status: 'invited' }
+  } catch (error) {
+    console.error('Partner invite error:', error)
+    return { email, status: 'failed', message: 'Unexpected error' }
+  }
+}

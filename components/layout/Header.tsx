@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useAuth } from '@/hooks/useAuth'
+import { usePartnerMembership } from '@/hooks/usePartnerMembership'
 import { Button } from '@/components/common/Button'
 import { Dropdown, DropdownItem, DropdownLink, HoverDropdownLink } from '@/components/common/Dropdown'
 import { useRouter } from 'next/navigation'
@@ -26,6 +27,7 @@ import {
 
 export function Header() {
   const { user, isAuthenticated, isAdmin, signOut } = useAuth()
+  const { isPartnerMember } = usePartnerMembership()
   const router = useRouter()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
@@ -161,6 +163,14 @@ export function Header() {
                       <div className="border-t border-gray-200 my-1"></div>
                     </>
                   )}
+                  {isPartnerMember && (
+                    <>
+                      <DropdownLink href="/portal" icon={ClipboardDocumentListIcon}>
+                        Partner Portal
+                      </DropdownLink>
+                      <div className="border-t border-gray-200 my-1"></div>
+                    </>
+                  )}
                   <DropdownItem onClick={handleSignOut} icon={ArrowRightOnRectangleIcon} danger>
                     Sign Out
                   </DropdownItem>
@@ -221,6 +231,9 @@ export function Header() {
                   </div>
                   {isAdmin && (
                     <Link href="/admin" onClick={() => setMobileMenuOpen(false)} className="block px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 font-medium">Admin Dashboard</Link>
+                  )}
+                  {isPartnerMember && (
+                    <Link href="/portal" onClick={() => setMobileMenuOpen(false)} className="block px-3 py-2 rounded-lg text-gray-700 hover:bg-gray-100 font-medium">Partner Portal</Link>
                   )}
                   <button onClick={() => { handleSignOut(); setMobileMenuOpen(false) }} className="block w-full text-left px-3 py-2 rounded-lg text-red-600 hover:bg-red-50 font-medium">Sign Out</button>
                 </div>

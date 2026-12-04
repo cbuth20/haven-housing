@@ -6,10 +6,11 @@ import { Footer } from './Footer'
 
 export function LayoutWrapper({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
-  const isAdminRoute = pathname?.startsWith('/admin')
+  // Admin dashboard and partner portal bring their own sidebar layout.
+  const isAppRoute = pathname?.startsWith('/admin') || pathname?.startsWith('/portal')
 
-  if (isAdminRoute) {
-    // Admin routes: no header/footer, full height
+  if (isAppRoute) {
+    // App routes: no header/footer, full height
     return <div className="min-h-screen">{children}</div>
   }
 

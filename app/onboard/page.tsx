@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/hooks/useAuth'
 import { useAuthStore } from '@/store/auth-store'
+import { getLandingPath } from '@/lib/landing-path'
 import { Button } from '@/components/common/Button'
 import { Input } from '@/components/common/Input'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
@@ -27,10 +28,16 @@ export default function OnboardPage() {
     }
   }, [authLoading, isAuthenticated, router])
 
-  // If already onboarded, redirect to admin
+  // If already onboarded, send them where they belong (admin dashboard or partner portal)
   useEffect(() => {
-    if (user && (user as any).is_onboarded) {
-      router.push('/admin')
+    if (user && user.is_onboarded) {
+      let canceled = false
+      getLandingPath(user.id, '/admin').then((path) => {
+        if (!canceled) router.push(path)
+      })
+      return () => {
+        canceled = true
+      }
     }
   }, [user, router])
 
@@ -97,8 +104,8 @@ export default function OnboardPage() {
       // Refresh the user profile in the auth store
       await refreshUser()
 
-      // Navigate to admin dashboard
-      router.push('/admin')
+      // Haven staff go to the admin dashboard, partner users to the portal
+      router.push(await getLandingPath(session.user.id, '/admin'))
     } catch (err: any) {
       console.error('Onboarding error:', err)
       setError(err.message || 'Something went wrong')
