@@ -54,6 +54,7 @@ const handler: Handler = requireAuth(async (event) => {
     const context = {
       companyName: company.name as string,
       invitedBy: await inviterName(event.userId, event.userRole),
+      byHavenStaff: event.userRole === 'admin',
     }
 
     // The same address twice in one batch would race to create the account.

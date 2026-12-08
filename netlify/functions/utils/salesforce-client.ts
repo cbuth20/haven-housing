@@ -12,12 +12,39 @@ export interface SalesforceCredentials {
   loginUrl: string
 }
 
+/**
+ * Longest wait for any one Salesforce call. Netlify stops a function after
+ * about 10 seconds (30 for scheduled ones), so a hung call must give up first.
+ */
+const REQUEST_TIMEOUT_MS = 8000
+
 export class SalesforceClient {
   private clientId: string
   private clientSecret: string
   private loginUrl: string
   private accessToken: string | null = null
   private instanceUrl: string | null = null
+  /** Epoch ms after which no call is started or waited on; null for none. */
+  private deadline: number | null = null
+
+  /**
+   * Stop every call by this time (epoch ms), on top of the per-call limit.
+   * A call that would run past it fails with a timeout instead.
+   */
+  setDeadline(deadline: number | null): this {
+    this.deadline = deadline
+    return this
+  }
+
+  /** fetch that gives up after REQUEST_TIMEOUT_MS or at the deadline, whichever is first. */
+  private fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+    let wait = REQUEST_TIMEOUT_MS
+    if (this.deadline !== null) {
+      wait = Math.min(wait, this.deadline - Date.now())
+      if (wait <= 0) return Promise.reject(new Error('Salesforce call skipped: out of time'))
+    }
+    return fetch(url, { ...init, signal: AbortSignal.timeout(wait) })
+  }
 
   /** With no argument, uses the main site's credentials (contact form leads). */
   constructor(credentials?: SalesforceCredentials) {
@@ -47,7 +74,7 @@ export class SalesforceClient {
 
     let response: Response
     try {
-      response = await fetch(tokenUrl, {
+      response = await this.fetchWithTimeout(tokenUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: params.toString(),
@@ -74,7 +101,7 @@ export class SalesforceClient {
       await this.authenticate()
     }
 
-    const response = await fetch(`${this.instanceUrl}${path}`, {
+    const response = await this.fetchWithTimeout(`${this.instanceUrl}${path}`, {
       method,
       headers: {
         Authorization: `Bearer ${this.accessToken}`,
@@ -86,7 +113,7 @@ export class SalesforceClient {
     if (response.status === 401) {
       // Token expired — re-authenticate and retry once
       await this.authenticate()
-      const retry = await fetch(`${this.instanceUrl}${path}`, {
+      const retry = await this.fetchWithTimeout(`${this.instanceUrl}${path}`, {
         method,
         headers: {
           Authorization: `Bearer ${this.accessToken}`,

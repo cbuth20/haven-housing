@@ -1,5 +1,5 @@
 import { supabaseAdmin } from './supabase-client'
-import { createPortalSalesforceClient } from './salesforce-client'
+import { createPortalSalesforceClient, type SalesforceClient } from './salesforce-client'
 import {
   buildReferralPayload,
   REFERRAL_EXTERNAL_ID_FIELD,
@@ -29,8 +29,13 @@ async function recordError(referralId: string, reason: string) {
  * Never throws. The referral is already saved, so a Salesforce problem leaves
  * it waiting (salesforce_synced_at stays NULL) to be sent again; sending again
  * is safe because the upsert matches on the portal row id.
+ *
+ * Pass `client` to reuse one Salesforce login (and its deadline) across pushes.
  */
-export async function pushReferral(referralId: string): Promise<ReferralPushOutcome> {
+export async function pushReferral(
+  referralId: string,
+  client: SalesforceClient | null = createPortalSalesforceClient()
+): Promise<ReferralPushOutcome> {
   try {
     const { data: referral, error } = await supabaseAdmin
       .from('referrals')
@@ -45,7 +50,6 @@ export async function pushReferral(referralId: string): Promise<ReferralPushOutc
       return { status: 'failed', reason: 'Referral not found' }
     }
 
-    const client = createPortalSalesforceClient()
     if (!client) {
       return { status: 'pending', reason: 'Salesforce is not configured for the portal' }
     }

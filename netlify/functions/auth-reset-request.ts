@@ -2,6 +2,7 @@ import { Handler } from '@netlify/functions'
 import { supabaseAdmin } from './utils/supabase-client'
 import { getAppUrl, sendPasswordResetEmail } from './utils/email-service'
 import { isBotSubmission } from './utils/honeypot'
+import { findAccountByEmail } from './utils/partner-invite'
 import { PasswordResetRequestSchema } from './utils/validation'
 import { errorResponse, json, preflight } from './utils/http'
 
@@ -56,11 +57,8 @@ const handler: Handler = async (event) => {
       return json(400, { message: 'Please complete the verification and try again.' })
     }
 
-    const { data: profile } = await supabaseAdmin
-      .from('user_profiles')
-      .select('id, full_name')
-      .eq('email', email)
-      .maybeSingle()
+    // By sign-in email (auth.users), not user_profiles.email.
+    const profile = await findAccountByEmail(email)
     if (!profile) return generic()
 
     // Supabase records when the last reset link was made; use it as the throttle.

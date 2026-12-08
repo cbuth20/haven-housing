@@ -124,6 +124,23 @@ RETURNS BOOLEAN AS $$
   )
 $$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
 
+-- The account id for a sign-in email, read from auth.users. Server code uses
+-- this instead of user_profiles.email to decide whether someone already has
+-- an account. Only the service role may call it.
+CREATE OR REPLACE FUNCTION auth_user_id_by_email(lookup_email TEXT)
+RETURNS UUID AS $$
+  SELECT id FROM auth.users WHERE lower(email) = lower(lookup_email) LIMIT 1
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '';
+
+REVOKE EXECUTE ON FUNCTION auth_user_id_by_email(TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION auth_user_id_by_email(TEXT) TO service_role;
+
+-- Profiles are changed only by server code (account setup, the admin Users
+-- page). Before this, any signed-in user could rewrite their own email and
+-- name through the browser key: changing the email let someone claim a
+-- partner invitation meant for that address.
+REVOKE UPDATE ON user_profiles FROM anon, authenticated;
+
 -- ---------------------------------------------------------------------------
 -- Row level security
 -- ---------------------------------------------------------------------------
@@ -138,8 +155,9 @@ ALTER TABLE referrals ENABLE ROW LEVEL SECURITY;
 GRANT SELECT, INSERT, UPDATE, DELETE ON partner_companies, partner_members, referrals TO service_role;
 
 -- Read-only for browser clients; nothing at all for anonymous visitors.
-REVOKE ALL ON partner_companies, partner_members, referrals FROM anon;
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON partner_companies, partner_members, referrals FROM authenticated;
+-- REVOKE ALL first: older projects' default privileges give these roles every
+-- privilege on new tables, and column grants below cannot take any away.
+REVOKE ALL ON partner_companies, partner_members, referrals FROM anon, authenticated;
 GRANT SELECT ON partner_companies, partner_members TO authenticated;
 
 -- Referrals: every column except salesforce_sync_error, which can hold raw
@@ -258,8 +276,7 @@ ALTER TABLE referral_fee_payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE referral_fee_lines ENABLE ROW LEVEL SECURITY;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON referral_fee_payments, referral_fee_lines TO service_role;
-REVOKE ALL ON referral_fee_payments, referral_fee_lines FROM anon;
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON referral_fee_payments, referral_fee_lines FROM authenticated;
+REVOKE ALL ON referral_fee_payments, referral_fee_lines FROM anon, authenticated;
 GRANT SELECT ON referral_fee_payments, referral_fee_lines TO authenticated;
 
 CREATE POLICY "Haven admins can view all referral fee payments"

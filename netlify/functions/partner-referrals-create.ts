@@ -4,7 +4,11 @@ import { requireAuth } from './utils/auth-middleware'
 import { ReferralCreateSchema } from './utils/validation'
 import { getMembership } from './utils/partner-invite'
 import { pushReferral } from './utils/referral-push'
+import { createPortalSalesforceClient } from './utils/salesforce-client'
 import { errorResponse, json, preflight } from './utils/http'
+
+/** Longest the submitter waits for the Salesforce push. */
+const PUSH_WAIT_MS = 5000
 
 /**
  * A partner company member or admin submits a referral.
@@ -46,7 +50,10 @@ const handler: Handler = requireAuth(async (event) => {
       return json(500, { message: 'Failed to save referral' })
     }
 
-    const outcome = await pushReferral(referral.id)
+    // Don't keep the submitter waiting on Salesforce: past the limit the push
+    // gives up, and the hourly sync sends the referral instead.
+    const client = createPortalSalesforceClient()?.setDeadline(Date.now() + PUSH_WAIT_MS) ?? null
+    const outcome = await pushReferral(referral.id, client)
 
     // The submitter only needs to know it was received; sync detail stays server-side.
     return json(201, {

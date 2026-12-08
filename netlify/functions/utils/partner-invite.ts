@@ -78,6 +78,36 @@ export interface InviteContext {
   companyName: string
   /** The company admin's name; null when Haven staff send it. */
   invitedBy: string | null
+  /**
+   * True when Haven staff send the invitation. Only staff may attach an
+   * account that already exists, and only staff are told why an address was
+   * skipped: a company admin could otherwise pull in any website account and
+   * learn which addresses have one, are staff, or belong to another partner.
+   */
+  byHavenStaff: boolean
+}
+
+/** What a company admin sees for any address that already has an account. */
+const EXISTING_ACCOUNT_FOR_COMPANY_ADMIN =
+  'Already has an account. Ask Haven Housing Solutions to add them.'
+
+/**
+ * The account for a sign-in email, by the address people actually sign in
+ * with (auth.users), never user_profiles.email.
+ */
+export async function findAccountByEmail(
+  email: string
+): Promise<{ id: string; role: string; full_name: string | null } | null> {
+  const { data: id, error } = await supabaseAdmin.rpc('auth_user_id_by_email', { lookup_email: email })
+  if (error) throw new Error(`Looking up account: ${error.message}`)
+  if (!id) return null
+  const { data: profile } = await supabaseAdmin
+    .from('user_profiles')
+    .select('id, role, full_name')
+    .eq('id', id as string)
+    .maybeSingle()
+  // An auth account without a profile still counts as existing.
+  return profile ?? { id: id as string, role: 'client', full_name: null }
 }
 
 /**
@@ -102,7 +132,7 @@ export async function sendPartnerInvitation(
   email: string,
   fullName: string | null,
   role: PartnerRole,
-  context: InviteContext
+  context: Pick<InviteContext, 'companyName' | 'invitedBy'>
 ): Promise<'sent' | 'no_link' | 'email_failed'> {
   const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
     type: 'magiclink',
@@ -115,7 +145,10 @@ export async function sendPartnerInvitation(
   }
 
   const setupLink = `${getAppUrl()}/auth/callback?token_hash=${linkData.properties.hashed_token}&type=magiclink`
-  const message = buildPartnerInvitationEmail({ to: email, fullName, role, ...context }, setupLink)
+  const message = buildPartnerInvitationEmail(
+    { to: email, fullName, role, companyName: context.companyName, invitedBy: context.invitedBy },
+    setupLink
+  )
   const result = await sendPartnerEmail(email, message)
   return result.success ? 'sent' : 'email_failed'
 }
@@ -124,8 +157,8 @@ export async function sendPartnerInvitation(
  * Gives one person access to a partner company's portal.
  *
  * New email addresses get an account plus an emailed link to set it up.
- * Existing accounts are attached to the company and told by email that they
- * can sign in with their current password.
+ * Existing accounts are attached only when Haven staff send the invitation;
+ * they are told by email that they can sign in with their current password.
  */
 export async function inviteToCompany(
   companyId: string,
@@ -136,32 +169,30 @@ export async function inviteToCompany(
   const fullName = input.full_name.trim()
 
   try {
-    const { data: existing } = await supabaseAdmin
-      .from('user_profiles')
-      .select('id, role, full_name')
-      .eq('email', email)
-      .maybeSingle()
+    const existing = await findAccountByEmail(email)
 
     if (existing) {
-      if (existing.role === 'admin') {
-        return { email, status: 'skipped', message: 'This is a Haven staff account' }
-      }
-
       const { data: membership } = await supabaseAdmin
         .from('partner_members')
         .select('company_id')
         .eq('user_id', existing.id)
         .maybeSingle()
 
+      // Their own team is already visible to them, so this tells them nothing new.
+      if (membership?.company_id === companyId) {
+        return { email, status: 'skipped', message: 'Already on this team' }
+      }
+
+      if (!context.byHavenStaff) {
+        return { email, status: 'skipped', message: EXISTING_ACCOUNT_FOR_COMPANY_ADMIN }
+      }
+
+      if (existing.role === 'admin') {
+        return { email, status: 'skipped', message: 'This is a Haven staff account' }
+      }
+
       if (membership) {
-        return {
-          email,
-          status: 'skipped',
-          message:
-            membership.company_id === companyId
-              ? 'Already on this team'
-              : 'Already has portal access with another company',
-        }
+        return { email, status: 'skipped', message: 'Already has portal access with another company' }
       }
 
       const { error: memberError } = await supabaseAdmin
@@ -177,7 +208,8 @@ export async function inviteToCompany(
         to: email,
         fullName: existing.full_name,
         role: input.role,
-        ...context,
+        companyName: context.companyName,
+        invitedBy: context.invitedBy,
       })
       const emailed = await sendPartnerEmail(email, notice)
 

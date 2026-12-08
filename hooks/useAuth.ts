@@ -18,12 +18,16 @@ export function useAuth() {
   // This is separate from the auth listener to avoid race conditions.
   useEffect(() => {
     if (isAuthenticated && session?.user && !user) {
+      const userId = session.user.id
       supabase
         .from('user_profiles')
         .select('*')
-        .eq('id', session.user.id)
+        .eq('id', userId)
         .single()
         .then(({ data: profile }) => {
+          // A sign-in link may have switched accounts while this was loading;
+          // never attach one account's profile to another's session.
+          if (useAuthStore.getState().session?.user?.id !== userId) return
           setUser(profile)
         })
     }
