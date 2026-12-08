@@ -151,6 +151,30 @@ export const PartnerInviteSchema = z.object({
     .max(PARTNER_INVITE_BATCH_LIMIT),
 })
 
+const optionalText = (max: number) =>
+  z.preprocess(emptyToNull, z.string().trim().max(max).nullable().optional())
+
+// Field lengths are conservative guesses until the Salesforce field sizes are confirmed.
+export const ReferralCreateSchema = z
+  .object({
+    claim_number: optionalText(255),
+    insured_first_name: z.string().trim().min(1, 'First name is required').max(80),
+    insured_last_name: z.string().trim().min(1, 'Last name is required').max(80),
+    insured_phone: optionalText(40),
+    insured_email: z.preprocess(
+      emptyToNull,
+      z.string().trim().toLowerCase().email('Invalid email address').max(255).nullable().optional()
+    ),
+    loss_address: optionalText(255),
+    notes: optionalText(5000),
+  })
+  .refine((data) => data.insured_phone || data.insured_email, {
+    message: 'A phone number or an email for the insured is required',
+    path: ['insured_phone'],
+  })
+
+export type ReferralCreateInput = z.infer<typeof ReferralCreateSchema>
+
 export const PartnerMemberRemoveSchema = z.object({
   user_id: z.string().uuid(),
 })

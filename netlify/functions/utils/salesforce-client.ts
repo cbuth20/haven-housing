@@ -6,6 +6,12 @@ interface SalesforceTokenResponse {
   token_type: string
 }
 
+export interface SalesforceCredentials {
+  clientId: string
+  clientSecret: string
+  loginUrl: string
+}
+
 export class SalesforceClient {
   private clientId: string
   private clientSecret: string
@@ -13,10 +19,12 @@ export class SalesforceClient {
   private accessToken: string | null = null
   private instanceUrl: string | null = null
 
-  constructor() {
-    this.clientId = process.env.SALESFORCE_CLIENT_ID || ''
-    this.clientSecret = process.env.SALESFORCE_CLIENT_SECRET || ''
-    this.loginUrl = process.env.SALESFORCE_LOGIN_URL || 'https://login.salesforce.com'
+  /** With no argument, uses the main site's credentials (contact form leads). */
+  constructor(credentials?: SalesforceCredentials) {
+    this.clientId = credentials?.clientId ?? process.env.SALESFORCE_CLIENT_ID ?? ''
+    this.clientSecret = credentials?.clientSecret ?? process.env.SALESFORCE_CLIENT_SECRET ?? ''
+    this.loginUrl =
+      credentials?.loginUrl ?? process.env.SALESFORCE_LOGIN_URL ?? 'https://login.salesforce.com'
   }
 
   private get isConfigured(): boolean {
@@ -170,6 +178,49 @@ export class SalesforceClient {
 
     return result.id
   }
+
+  /**
+   * Create or update a record, matched on an external ID field.
+   * Returns the record's Salesforce ID.
+   *
+   * Safe to repeat: the same external ID always lands on the same record.
+   * `fields` must not include the external ID field itself.
+   */
+  async upsertByExternalId(
+    objectName: string,
+    externalIdField: string,
+    externalId: string,
+    fields: Record<string, unknown>
+  ): Promise<string> {
+    const result = await this.request(
+      `/services/data/v62.0/sobjects/${objectName}/${externalIdField}/${encodeURIComponent(externalId)}`,
+      'PATCH',
+      fields
+    )
+
+    if (!result?.id) {
+      throw new Error(`Salesforce upsert of ${objectName} returned no record ID`)
+    }
+    return result.id
+  }
+}
+
+/**
+ * Client for the partner portal's own Salesforce login.
+ *
+ * The portal has separate credentials from the main site on purpose: its
+ * login is limited to the portal permission set, and while the portal is in
+ * development it points at the sandbox. It never falls back to the main
+ * site's credentials. Returns null when the portal credentials are not set.
+ */
+export function createPortalSalesforceClient(): SalesforceClient | null {
+  const clientId = process.env.SALESFORCE_PORTAL_CLIENT_ID
+  const clientSecret = process.env.SALESFORCE_PORTAL_CLIENT_SECRET
+  const loginUrl = process.env.SALESFORCE_PORTAL_LOGIN_URL
+  if (!clientId || !clientSecret || !loginUrl) {
+    return null
+  }
+  return new SalesforceClient({ clientId, clientSecret, loginUrl })
 }
 
 export function createSalesforceClient(): SalesforceClient | null {

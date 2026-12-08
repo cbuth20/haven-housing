@@ -1,10 +1,19 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
 import { usePartnerMembership } from '@/hooks/usePartnerMembership'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { fetchReferrals } from '@/lib/partner-api'
 import type { Referral } from '@/types/partner'
+
+const STATUS_STYLE: Record<string, string> = {
+  Received: 'bg-gray-100 text-gray-800',
+  'In Progress': 'bg-blue-100 text-blue-800',
+  Placed: 'bg-green-100 text-green-800',
+  'Not Placed': 'bg-amber-100 text-amber-800',
+}
 
 function formatDate(value: string) {
   return new Date(value).toLocaleDateString('en-US', {
@@ -14,8 +23,12 @@ function formatDate(value: string) {
   })
 }
 
-export default function PortalReferralsPage() {
+const newReferralLink =
+  'inline-flex items-center justify-center font-medium rounded-lg px-3 py-1.5 text-sm bg-navy hover:bg-navy-700 text-white transition-colors focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-navy'
+
+function ReferralsContent() {
   const { isPartnerAdmin } = usePartnerMembership()
+  const justSubmitted = useSearchParams().get('submitted') === '1'
   const [referrals, setReferrals] = useState<Referral[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -35,14 +48,25 @@ export default function PortalReferralsPage() {
 
   return (
     <div className="max-w-6xl mx-auto space-y-5">
-      <div>
-        <h1 className="text-xl font-heading font-bold text-navy">Referrals</h1>
-        <p className="text-gray-600 mt-2">
-          {isPartnerAdmin
-            ? 'Every referral your company has submitted.'
-            : 'The referrals you have submitted.'}
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-heading font-bold text-navy">Referrals</h1>
+          <p className="text-gray-600 mt-2">
+            {isPartnerAdmin
+              ? 'Every referral your company has submitted.'
+              : 'The referrals you have submitted.'}
+          </p>
+        </div>
+        <Link href="/portal/referrals/new" className={newReferralLink}>
+          New referral
+        </Link>
       </div>
+
+      {justSubmitted && (
+        <div role="status" className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded">
+          Referral submitted. Our team has it and will reach out to the insured.
+        </div>
+      )}
 
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">{error}</div>
@@ -68,7 +92,9 @@ export default function PortalReferralsPage() {
               <table className="min-w-full divide-y divide-gray-200 text-sm">
                 <thead>
                   <tr className="text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th scope="col" className="px-4 py-3">Insured</th>
                     <th scope="col" className="px-4 py-3">Claim number</th>
+                    {isPartnerAdmin && <th scope="col" className="px-4 py-3">Submitted by</th>}
                     <th scope="col" className="px-4 py-3">Submitted</th>
                     <th scope="col" className="px-4 py-3">Status</th>
                   </tr>
@@ -77,12 +103,24 @@ export default function PortalReferralsPage() {
                   {referrals.map((r) => (
                     <tr key={r.id}>
                       <td className="px-4 py-3 font-medium text-gray-900">
+                        {r.insured_first_name} {r.insured_last_name}
+                      </td>
+                      <td className="px-4 py-3 text-gray-700">
                         {r.claim_number || <span className="text-gray-400">None</span>}
                       </td>
+                      {isPartnerAdmin && (
+                        <td className="px-4 py-3 text-gray-700">
+                          {r.submitter_name || <span className="text-gray-400">Former team member</span>}
+                        </td>
+                      )}
                       <td className="px-4 py-3 text-gray-700">{formatDate(r.created_at)}</td>
                       <td className="px-4 py-3">
-                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-800 capitalize">
-                          {r.status.replace(/_/g, ' ')}
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
+                            STATUS_STYLE[r.status] ?? 'bg-gray-100 text-gray-800'
+                          }`}
+                        >
+                          {r.status}
                         </span>
                       </td>
                     </tr>
@@ -94,5 +132,14 @@ export default function PortalReferralsPage() {
         </div>
       )}
     </div>
+  )
+}
+
+export default function PortalReferralsPage() {
+  // useSearchParams needs a Suspense boundary for the static build.
+  return (
+    <Suspense>
+      <ReferralsContent />
+    </Suspense>
   )
 }

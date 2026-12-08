@@ -32,11 +32,27 @@ export interface Referral {
   company_id: string
   submitted_by: string | null
   claim_number: string | null
-  form_data: Record<string, unknown>
+  insured_first_name: string
+  insured_last_name: string
+  insured_phone: string | null
+  insured_email: string | null
+  loss_address: string | null
+  notes: string | null
+  /** Received, In Progress, Placed or Not Placed (set by Salesforce). */
   status: string
-  salesforce_case_id: string | null
   created_at: string
-  updated_at: string
+  /** Who submitted it. Null when that account is gone or not visible to the viewer. */
+  submitter_name: string | null
+}
+
+export interface ReferralInput {
+  claim_number: string
+  insured_first_name: string
+  insured_last_name: string
+  insured_phone: string
+  insured_email: string
+  loss_address: string
+  notes: string
 }
 
 export interface PartnerInvitee {

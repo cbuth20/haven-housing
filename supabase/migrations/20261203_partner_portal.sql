@@ -6,6 +6,9 @@
 --   * Members see only the referrals they submitted. Company admins see every
 --     referral for their company. Haven admins (user_profiles.role = 'admin')
 --     see everything.
+--   * Salesforce is the system of record. A referral is saved here first and
+--     then pushed to Salesforce as a Referral record; Salesforce creates the
+--     Placement Request itself. The website never reads or writes Cases.
 --   * Browser clients are read-only on these tables. Every write goes through
 --     a Netlify function using the service role, so company and role are
 --     always decided server-side.
@@ -47,12 +50,21 @@ CREATE TABLE referrals (
   -- Kept when the submitter's account is removed, so the company's history
   -- and rebate totals stay intact.
   submitted_by UUID REFERENCES user_profiles(id) ON DELETE SET NULL,
+  -- Form fields. Each maps to a field on the Salesforce Referral object.
   claim_number TEXT,
-  -- Remaining form fields. Promoted to columns once the form is final.
-  form_data JSONB NOT NULL DEFAULT '{}'::jsonb,
-  -- Mirrors the Salesforce status; values are set by the sync.
-  status TEXT NOT NULL DEFAULT 'submitted',
-  salesforce_case_id TEXT UNIQUE,
+  insured_first_name TEXT NOT NULL,
+  insured_last_name TEXT NOT NULL,
+  insured_phone TEXT,
+  insured_email TEXT,
+  loss_address TEXT,
+  notes TEXT,
+  -- Mirrors Referral__c.Status__c (Received, In Progress, Placed, Not Placed).
+  -- Not constrained here so Salesforce can add a value without a migration.
+  status TEXT NOT NULL DEFAULT 'Received',
+  -- Id of the Salesforce Referral record. This row's id is its
+  -- Portal_Referral_Id__c, so a repeated push updates rather than duplicates.
+  salesforce_referral_id TEXT UNIQUE,
+  -- NULL until the first successful push to Salesforce.
   salesforce_synced_at TIMESTAMPTZ,
   salesforce_sync_error TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -123,7 +135,16 @@ ALTER TABLE referrals ENABLE ROW LEVEL SECURITY;
 -- Read-only for browser clients; nothing at all for anonymous visitors.
 REVOKE ALL ON partner_companies, partner_members, referrals FROM anon;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON partner_companies, partner_members, referrals FROM authenticated;
-GRANT SELECT ON partner_companies, partner_members, referrals TO authenticated;
+GRANT SELECT ON partner_companies, partner_members TO authenticated;
+
+-- Referrals: every column except salesforce_sync_error, which can hold raw
+-- Salesforce error text and is for server-side use only. Queries from the
+-- browser must name their columns; SELECT * is refused.
+GRANT SELECT (
+  id, company_id, submitted_by, claim_number, insured_first_name, insured_last_name,
+  insured_phone, insured_email, loss_address, notes, status, salesforce_referral_id,
+  salesforce_synced_at, created_at, updated_at
+) ON referrals TO authenticated;
 
 -- Companies
 CREATE POLICY "Haven admins can view all partner companies"

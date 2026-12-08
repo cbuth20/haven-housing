@@ -7,6 +7,7 @@ import type {
   PartnerRole,
   PartnerTeamMember,
   Referral,
+  ReferralInput,
 } from '@/types/partner'
 
 // Reads go straight to Supabase and are limited by row level security.
@@ -24,7 +25,8 @@ async function post<T>(endpoint: string, body: unknown): Promise<T> {
 
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {
-    throw new Error(data.message || 'Request failed')
+    // Validation failures carry a list of issues; the first one is the useful message.
+    throw new Error(data.errors?.[0]?.message || data.message || 'Request failed')
   }
   return data as T
 }
@@ -64,12 +66,23 @@ export async function fetchTeam(companyId: string): Promise<PartnerTeamMember[]>
 
 /** Referrals the signed-in user is allowed to see, newest first. */
 export async function fetchReferrals(): Promise<Referral[]> {
+  // Columns are named because the table does not allow SELECT * from the browser.
   const { data, error } = await supabase
     .from('referrals')
-    .select('*')
+    .select(
+      'id, company_id, submitted_by, claim_number, insured_first_name, insured_last_name, insured_phone, insured_email, loss_address, notes, status, created_at, user_profiles(full_name, email)'
+    )
     .order('created_at', { ascending: false })
   if (error) throw new Error(error.message)
-  return data ?? []
+
+  return (data ?? []).map(({ user_profiles, ...row }) => {
+    const submitter = user_profiles as unknown as { full_name: string | null; email: string } | null
+    return { ...row, submitter_name: submitter?.full_name || submitter?.email || null }
+  })
+}
+
+export async function createReferral(input: ReferralInput): Promise<void> {
+  await post('partner-referrals-create', input)
 }
 
 export async function createCompany(input: {
