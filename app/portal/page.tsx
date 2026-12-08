@@ -93,8 +93,11 @@ function ReferralsContent() {
                 <thead>
                   <tr className="text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     <th scope="col" className="px-4 py-3">Insured</th>
-                    <th scope="col" className="px-4 py-3">Claim number</th>
-                    {isPartnerAdmin && <th scope="col" className="px-4 py-3">Submitted by</th>}
+                    {/* Dropped on a phone so the status stays on screen. */}
+                    <th scope="col" className="hidden md:table-cell px-4 py-3">Claim number</th>
+                    {isPartnerAdmin && (
+                      <th scope="col" className="hidden md:table-cell px-4 py-3">Submitted by</th>
+                    )}
                     <th scope="col" className="px-4 py-3">Submitted</th>
                     <th scope="col" className="px-4 py-3">Status</th>
                   </tr>
@@ -105,11 +108,11 @@ function ReferralsContent() {
                       <td className="px-4 py-3 font-medium text-gray-900">
                         {r.insured_first_name} {r.insured_last_name}
                       </td>
-                      <td className="px-4 py-3 text-gray-700">
+                      <td className="hidden md:table-cell px-4 py-3 text-gray-700">
                         {r.claim_number || <span className="text-gray-400">None</span>}
                       </td>
                       {isPartnerAdmin && (
-                        <td className="px-4 py-3 text-gray-700">
+                        <td className="hidden md:table-cell px-4 py-3 text-gray-700">
                           {r.submitter_name || <span className="text-gray-400">Former team member</span>}
                         </td>
                       )}

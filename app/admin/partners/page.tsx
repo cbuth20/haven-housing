@@ -72,6 +72,73 @@ function CreateCompanyForm({
   )
 }
 
+/** Links the company to its Salesforce account, or changes or clears the link. */
+function SalesforceLinkForm({
+  company,
+  onCompanyChanged,
+}: {
+  company: PartnerCompany
+  onCompanyChanged: (company: PartnerCompany) => void
+}) {
+  const saved = company.salesforce_account_id ?? ''
+  const [value, setValue] = useState(saved)
+  const [isSaving, setIsSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [savedMessage, setSavedMessage] = useState<string | null>(null)
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setIsSaving(true)
+    setError(null)
+    setSavedMessage(null)
+    try {
+      const updated = await updateCompany(company.id, { salesforce_account_id: value.trim() })
+      onCompanyChanged(updated)
+      setValue(updated.salesforce_account_id ?? '')
+      setSavedMessage(updated.salesforce_account_id ? 'Saved.' : 'Link removed.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to update company')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-2">
+      <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+        <div className="flex-1">
+          <Input
+            label="Salesforce account ID"
+            value={value}
+            onChange={(e) => {
+              setValue(e.target.value)
+              setSavedMessage(null)
+            }}
+            maxLength={18}
+            placeholder="001..."
+            helperText="Referrals reach Salesforce, and referral fees show, only once this is set."
+          />
+        </div>
+        <Button
+          type="submit"
+          variant="outline"
+          size="sm"
+          isLoading={isSaving}
+          disabled={value.trim() === saved}
+        >
+          Save
+        </Button>
+      </div>
+      {error && <p className="text-sm text-red-700">{error}</p>}
+      {savedMessage && (
+        <p role="status" className="text-sm text-green-700">
+          {savedMessage}
+        </p>
+      )}
+    </form>
+  )
+}
+
 function CompanyPanel({
   company,
   onCompanyChanged,
@@ -119,6 +186,8 @@ function CompanyPanel({
           {company.is_active ? 'Turn off access' : 'Turn on access'}
         </Button>
       </div>
+
+      <SalesforceLinkForm company={company} onCompanyChanged={onCompanyChanged} />
 
       <section aria-labelledby="panel-invite-heading">
         <h4 id="panel-invite-heading" className="text-sm font-heading font-bold text-navy mb-3">

@@ -53,6 +53,10 @@ export default function OnboardPage() {
     setError(null)
 
     // Client-side validation
+    if (!fullName.trim()) {
+      setError('Enter your full name')
+      return
+    }
     if (password.length < 8) {
       setError('Password must be at least 8 characters')
       return
@@ -92,7 +96,7 @@ export default function OnboardPage() {
         },
         body: JSON.stringify({
           password,
-          full_name: fullName.trim() || undefined,
+          full_name: fullName.trim(),
         }),
       })
 
@@ -142,13 +146,16 @@ export default function OnboardPage() {
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
               <label htmlFor="full_name" className="block text-sm font-medium text-gray-700 mb-1">
-                Full Name
+                Full Name <span className="text-red-500">*</span>
               </label>
               <Input
                 id="full_name"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Your full name"
+                autoComplete="name"
+                maxLength={120}
+                required
               />
             </div>
 

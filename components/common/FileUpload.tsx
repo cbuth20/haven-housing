@@ -124,7 +124,7 @@ export function FileUpload({
                 >
                   <XMarkIcon className="h-4 w-4" />
                 </button>
-                <div className="absolute bottom-0 left-0 right-0 bg-black bg-opacity-50 text-white text-xs p-1 rounded-b-lg truncate">
+                <div className="absolute bottom-0 left-0 right-0 bg-black/50 text-white text-xs p-1 rounded-b-lg truncate">
                   {file.name}
                 </div>
               </div>

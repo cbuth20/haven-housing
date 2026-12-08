@@ -20,8 +20,15 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   const router = useRouter()
   const pathname = usePathname()
   const { signOut, isAdmin } = useAuth()
-  const { user, isAuthenticated, isLoading, company, isPartnerMember, isPartnerAdmin } =
-    usePartnerMembership()
+  const {
+    user,
+    isAuthenticated,
+    isLoading,
+    company,
+    isPartnerMember,
+    isPartnerAdmin,
+    companyInactive,
+  } = usePartnerMembership()
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   useEffect(() => {
@@ -53,7 +60,9 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
           <p className="text-gray-600">
             {isAdmin
               ? 'Haven staff accounts manage partner companies from the admin dashboard.'
-              : 'This account is not linked to a partner company. If you think it should be, contact your company admin or Haven Housing Solutions.'}
+              : companyInactive
+                ? 'Portal access for your company is turned off. Contact Haven Housing Solutions if you think this is a mistake.'
+                : 'This account is not linked to a partner company. If you think it should be, contact your company admin or Haven Housing Solutions.'}
           </p>
           <Link
             href={isAdmin ? '/admin/partners' : '/'}

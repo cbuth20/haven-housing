@@ -55,13 +55,15 @@ function PlacementCard({ placement, today }: { placement: FeePlacement; today: D
       </div>
 
       <div className="overflow-x-auto">
-        <table className="min-w-full divide-y divide-gray-200 text-sm">
+        {/* Fixed column widths so the columns line up from one placement to the next.
+            On a phone the dates column is dropped so amount and status stay on screen. */}
+        <table className="w-full table-fixed divide-y divide-gray-200 text-sm">
           <thead>
             <tr className="text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-              <th scope="col" className="px-4 py-2">Month</th>
-              <th scope="col" className="px-4 py-2">Lease days covered</th>
-              <th scope="col" className="px-4 py-2 text-right">Amount</th>
-              <th scope="col" className="px-4 py-2">Status</th>
+              <th scope="col" className="w-24 sm:w-28 px-4 py-2">Month</th>
+              <th scope="col" className="hidden sm:table-cell px-4 py-2">Lease days covered</th>
+              <th scope="col" className="w-24 sm:w-28 px-4 py-2 text-right">Amount</th>
+              <th scope="col" className="sm:w-48 px-4 py-2">Status</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
@@ -71,8 +73,13 @@ function PlacementCard({ placement, today }: { placement: FeePlacement; today: D
                 <tr key={line.id}>
                   <td className="px-4 py-2 text-gray-900 whitespace-nowrap">
                     {formatFeeMonth(line.earned_month)}
+                    {line.days !== null && (
+                      <span className="block text-xs text-gray-500 sm:hidden">
+                        {line.days} {line.days === 1 ? 'day' : 'days'}
+                      </span>
+                    )}
                   </td>
-                  <td className="px-4 py-2 text-gray-700">
+                  <td className="hidden sm:table-cell px-4 py-2 text-gray-700">
                     {line.period_start && line.period_end ? (
                       <>
                         {formatFeeDate(line.period_start)} to {formatFeeDate(line.period_end)}
@@ -89,14 +96,16 @@ function PlacementCard({ placement, today }: { placement: FeePlacement; today: D
                   >
                     {formatFeeAmount(line.amount)}
                   </td>
-                  <td className="px-4 py-2 whitespace-nowrap">
+                  <td className="px-4 py-2">
                     <span
                       className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${STATE_STYLE[state]}`}
                     >
                       {FEE_STATE_LABEL[state]}
                     </span>
                     {state === 'paid' && line.paid_date && (
-                      <span className="ml-2 text-xs text-gray-500">{formatFeeDate(line.paid_date)}</span>
+                      <span className="block sm:inline sm:ml-2 text-xs text-gray-500 whitespace-nowrap">
+                        {formatFeeDate(line.paid_date)}
+                      </span>
                     )}
                   </td>
                 </tr>
@@ -126,7 +135,7 @@ function PaymentsTable({ payments }: { payments: ReferralFeePayment[] }) {
             <tr className="text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
               <th scope="col" className="px-4 py-3">Paid on</th>
               <th scope="col" className="px-4 py-3">Covers through</th>
-              <th scope="col" className="px-4 py-3">Reference</th>
+              <th scope="col" className="hidden sm:table-cell px-4 py-3">Reference</th>
               <th scope="col" className="px-4 py-3 text-right">Amount</th>
             </tr>
           </thead>
@@ -139,7 +148,7 @@ function PaymentsTable({ payments }: { payments: ReferralFeePayment[] }) {
                 <td className="px-4 py-3 text-gray-700 whitespace-nowrap">
                   {formatFeeMonth(payment.month_covered)}
                 </td>
-                <td className="px-4 py-3 text-gray-700">
+                <td className="hidden sm:table-cell px-4 py-3 text-gray-700">
                   {payment.reference || <span className="text-gray-400">None</span>}
                 </td>
                 <td className="px-4 py-3 text-right text-gray-900 whitespace-nowrap">

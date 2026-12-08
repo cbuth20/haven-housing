@@ -132,6 +132,11 @@ ALTER TABLE partner_companies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE partner_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE referrals ENABLE ROW LEVEL SECURITY;
 
+-- The Netlify functions write through the service role. Granted explicitly
+-- rather than relying on Supabase's default privileges, which newer projects
+-- no longer apply to new tables.
+GRANT SELECT, INSERT, UPDATE, DELETE ON partner_companies, partner_members, referrals TO service_role;
+
 -- Read-only for browser clients; nothing at all for anonymous visitors.
 REVOKE ALL ON partner_companies, partner_members, referrals FROM anon;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON partner_companies, partner_members, referrals FROM authenticated;
@@ -252,6 +257,7 @@ CREATE INDEX referral_fee_lines_company_idx
 ALTER TABLE referral_fee_payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE referral_fee_lines ENABLE ROW LEVEL SECURITY;
 
+GRANT SELECT, INSERT, UPDATE, DELETE ON referral_fee_payments, referral_fee_lines TO service_role;
 REVOKE ALL ON referral_fee_payments, referral_fee_lines FROM anon;
 REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON referral_fee_payments, referral_fee_lines FROM authenticated;
 GRANT SELECT ON referral_fee_payments, referral_fee_lines TO authenticated;

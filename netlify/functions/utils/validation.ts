@@ -121,15 +121,29 @@ export type CreateUserInput = z.infer<typeof CreateUserSchema>
 // Partner portal schemas
 const emptyToNull = (val: unknown) => (typeof val === 'string' && val.trim() === '' ? null : val)
 
+/** Optional Salesforce Account id: 15 or 18 letters and digits, blank for none. */
+const salesforceAccountId = z.preprocess(
+  emptyToNull,
+  z
+    .string()
+    .trim()
+    .regex(
+      /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/,
+      'Salesforce account ID must be 15 or 18 letters and numbers'
+    )
+    .nullable()
+    .optional()
+)
+
 export const PartnerCompanyCreateSchema = z.object({
   name: z.string().trim().min(1, 'Company name is required').max(200),
-  salesforce_account_id: z.preprocess(emptyToNull, z.string().trim().max(18).nullable().optional()),
+  salesforce_account_id: salesforceAccountId,
 })
 
 export const PartnerCompanyUpdateSchema = z.object({
   id: z.string().uuid(),
   name: z.string().trim().min(1).max(200).optional(),
-  salesforce_account_id: z.preprocess(emptyToNull, z.string().trim().max(18).nullable().optional()),
+  salesforce_account_id: salesforceAccountId,
   is_active: z.boolean().optional(),
 })
 

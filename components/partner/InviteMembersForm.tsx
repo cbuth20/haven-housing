@@ -72,7 +72,8 @@ export function InviteMembersForm({ companyId, allowAdminRole = false, onInvited
   }
 
   const succeeded = results?.filter((r) => r.status === 'invited' || r.status === 'added_existing').length ?? 0
-  const needAttention = results?.filter((r) => r.status !== 'invited') ?? []
+  // An invited person with a message means the account exists but the email did not send.
+  const needAttention = results?.filter((r) => r.status !== 'invited' || !!r.message) ?? []
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">

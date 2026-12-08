@@ -28,6 +28,24 @@ const handler: Handler = requireAuth(async (event) => {
     const body = JSON.parse(event.body || '{}')
     const { password, full_name } = body
 
+    // A name is required: it identifies the person on referrals they submit
+    // and on their company's team list. 120 is the Salesforce field size.
+    const name = typeof full_name === 'string' ? full_name.trim() : ''
+    if (!name) {
+      return {
+        statusCode: 400,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'Full name is required' }),
+      }
+    }
+    if (name.length > 120) {
+      return {
+        statusCode: 400,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'Full name must be 120 characters or fewer' }),
+      }
+    }
+
     // Validate password
     if (!password || typeof password !== 'string') {
       return {
@@ -84,11 +102,8 @@ const handler: Handler = requireAuth(async (event) => {
       }
     }
 
-    // Update profile: set is_onboarded = true, optionally update full_name
-    const updateData: Record<string, any> = { is_onboarded: true }
-    if (full_name && typeof full_name === 'string' && full_name.trim()) {
-      updateData.full_name = full_name.trim()
-    }
+    // Update profile: set is_onboarded = true and save the name
+    const updateData: Record<string, any> = { is_onboarded: true, full_name: name }
 
     const { error: profileError } = await supabaseAdmin
       .from('user_profiles')

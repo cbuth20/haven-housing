@@ -8,9 +8,11 @@ interface MembershipState {
   loadedFor: string | null
   company: PartnerCompany | null
   role: PartnerRole | null
+  /** The user belongs to a company whose portal access Haven has turned off. */
+  companyInactive: boolean
 }
 
-const EMPTY: MembershipState = { loadedFor: null, company: null, role: null }
+const EMPTY: MembershipState = { loadedFor: null, company: null, role: null, companyInactive: false }
 
 /**
  * The signed-in user's partner company and role in it.
@@ -41,6 +43,7 @@ export function usePartnerMembership() {
           // A deactivated company is hidden by row level security, so it arrives as null.
           company: company?.is_active ? company : null,
           role: company?.is_active ? ((data?.role as PartnerRole) ?? null) : null,
+          companyInactive: !!data && !company?.is_active,
         })
       })
 
@@ -60,5 +63,6 @@ export function usePartnerMembership() {
     role: current.role,
     isPartnerMember: !!current.company,
     isPartnerAdmin: current.role === 'admin' && !!current.company,
+    companyInactive: current.companyInactive,
   }
 }

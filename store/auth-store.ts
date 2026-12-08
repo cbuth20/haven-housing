@@ -36,9 +36,14 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // Match working pattern from other projects:
     // onAuthStateChange only — no getSession(), no async DB queries in callback
     authSubscription = supabase.auth.onAuthStateChange((_event, session) => {
-      const currentUser = get().user
+      // Keep the loaded profile only while it belongs to this session's user.
+      // A sign-in link opened while someone else is signed in switches the
+      // session to another user; the old profile (and its role) must go.
+      const loaded = get().user
+      const currentUser = loaded && loaded.id === session?.user?.id ? loaded : null
       set({
         session,
+        user: currentUser,
         isAuthenticated: !!session?.user,
         // Only keep loading if session exists AND profile hasn't been fetched yet.
         // If user is already loaded (e.g. TOKEN_REFRESHED on tab focus), don't
