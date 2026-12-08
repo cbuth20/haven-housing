@@ -5,6 +5,7 @@ import {
   formatFeeDate,
   formatFeeMonth,
   groupFeesByPlacement,
+  paymentCoverage,
   summarizeFees,
 } from './referral-fees'
 import type { ReferralFeeLine } from '@/types/partner'
@@ -111,5 +112,37 @@ describe('formatting', () => {
   it('formats money', () => {
     expect(formatFeeAmount(1170)).toBe('$1,170.00')
     expect(formatFeeAmount(null)).toBe('')
+  })
+})
+
+describe('paymentCoverage', () => {
+  it('is full when the amount equals the fees it paid', () => {
+    expect(paymentCoverage({ amount: 510, lines_total: 510, lines_paid: 2 })).toEqual({
+      kind: 'full',
+      fees: 2,
+    })
+  })
+
+  it('compares in cents, so string and float values still match', () => {
+    const fromDb = { amount: '0.30', lines_total: 0.1 + 0.2, lines_paid: 1 } as never
+    expect(paymentCoverage(fromDb).kind).toBe('full')
+  })
+
+  it('flags a partial payment with the figures', () => {
+    expect(paymentCoverage({ amount: 400, lines_total: 510, lines_paid: 2 })).toEqual({
+      kind: 'short',
+      fees: 2,
+      paid: 400,
+      feesTotal: 510,
+    })
+  })
+
+  it('flags a payment above the fees', () => {
+    expect(paymentCoverage({ amount: 600, lines_total: 510, lines_paid: 2 }).kind).toBe('over')
+  })
+
+  it('is unknown without both figures', () => {
+    expect(paymentCoverage({ amount: 510, lines_total: null, lines_paid: null }).kind).toBe('unknown')
+    expect(paymentCoverage({ amount: null, lines_total: 510, lines_paid: 2 }).kind).toBe('unknown')
   })
 })

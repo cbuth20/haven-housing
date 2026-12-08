@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/common/Button'
 import { Modal } from '@/components/common/Modal'
-import { removeMember } from '@/lib/partner-api'
+import { removeMember, resendInvitation } from '@/lib/partner-api'
 import type { PartnerTeamMember } from '@/types/partner'
 
 interface TeamListProps {
@@ -19,6 +19,21 @@ export function TeamList({ members, currentUserId, canRemoveAdmins = false, onCh
   const [confirm, setConfirm] = useState<PartnerTeamMember | null>(null)
   const [isRemoving, setIsRemoving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [resendingId, setResendingId] = useState<string | null>(null)
+
+  const handleResend = async (member: PartnerTeamMember) => {
+    setResendingId(member.id)
+    setError(null)
+    setNotice(null)
+    try {
+      setNotice(await resendInvitation(member.id))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to resend the invitation')
+    } finally {
+      setResendingId(null)
+    }
+  }
 
   const canRemove = (m: PartnerTeamMember) =>
     m.id !== currentUserId && (m.role === 'member' || canRemoveAdmins)
@@ -27,6 +42,7 @@ export function TeamList({ members, currentUserId, canRemoveAdmins = false, onCh
     if (!confirm) return
     setIsRemoving(true)
     setError(null)
+    setNotice(null)
     try {
       await removeMember(confirm.id)
       setConfirm(null)
@@ -48,6 +64,14 @@ export function TeamList({ members, currentUserId, canRemoveAdmins = false, onCh
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded text-sm mb-3">
           {error}
+        </div>
+      )}
+      {notice && (
+        <div
+          role="status"
+          className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded text-sm mb-3"
+        >
+          {notice}
         </div>
       )}
 
@@ -82,7 +106,18 @@ export function TeamList({ members, currentUserId, canRemoveAdmins = false, onCh
                 <td className="px-4 py-3 text-gray-600">
                   {m.is_onboarded ? 'Active' : 'Invitation sent'}
                 </td>
-                <td className="px-4 py-3 text-right">
+                <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
+                  {!m.is_onboarded && (
+                    <button
+                      type="button"
+                      onClick={() => handleResend(m)}
+                      disabled={resendingId !== null}
+                      aria-label={`Resend invitation to ${m.email}`}
+                      className="text-xs font-medium text-blue-700 bg-blue-50 rounded px-2 py-1 hover:bg-blue-100 disabled:opacity-50"
+                    >
+                      {resendingId === m.id ? 'Sending...' : 'Resend'}
+                    </button>
+                  )}
                   {canRemove(m) && (
                     <button
                       type="button"

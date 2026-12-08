@@ -89,10 +89,10 @@ export async function sendInvitationEmail({
   if (!pmClient) return { success: true }
 
   try {
-    const safeName = escapeHtml(fullName)
+    const greeting = fullName.trim() ? `Hello <strong>${escapeHtml(fullName.trim())}</strong>,` : 'Hello,'
     const html = emailLayout(`
       <p style="margin: 0 0 20px 0; font-size: 16px; line-height: 24px; color: #374151;">
-        Hello <strong>${safeName}</strong>,
+        ${greeting}
       </p>
       <p style="margin: 0 0 20px 0; font-size: 16px; line-height: 24px; color: #374151;">
         You've been invited to join Haven Housing Solutions. Click the button below to set up your account and create your password.

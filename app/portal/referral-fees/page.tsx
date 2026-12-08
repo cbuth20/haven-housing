@@ -11,6 +11,7 @@ import {
   formatFeeDate,
   formatFeeMonth,
   groupFeesByPlacement,
+  paymentCoverage,
   summarizeFees,
   type FeeLineState,
   type FeePlacement,
@@ -118,6 +119,45 @@ function PlacementCard({ placement, today }: { placement: FeePlacement; today: D
   )
 }
 
+function feeCount(fees: number) {
+  return `${fees} ${fees === 1 ? 'fee' : 'fees'}`
+}
+
+/** Paid in full, or how far the payment is from the fees it was meant to cover. */
+function PaymentCoverageCell({ payment }: { payment: ReferralFeePayment }) {
+  const coverage = paymentCoverage(payment)
+  if (coverage.kind === 'unknown') return <span className="text-gray-400">Not available</span>
+
+  const badge = (text: string, style: string) => (
+    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${style}`}>
+      {text}
+    </span>
+  )
+
+  if (coverage.kind === 'full') {
+    return (
+      <>
+        {badge('Paid in full', 'bg-green-100 text-green-800')}
+        <span className="block text-xs text-gray-500 mt-1">{feeCount(coverage.fees)}</span>
+      </>
+    )
+  }
+
+  const difference = Math.abs(coverage.feesTotal - coverage.paid)
+  return (
+    <>
+      {badge(
+        coverage.kind === 'short' ? 'Partial payment' : 'Paid more than fees',
+        'bg-amber-100 text-amber-800'
+      )}
+      <span className="block text-xs text-gray-500 mt-1">
+        {feeCount(coverage.fees)} totaling {formatFeeAmount(coverage.feesTotal)},{' '}
+        {formatFeeAmount(difference)} {coverage.kind === 'short' ? 'short' : 'over'}
+      </span>
+    </>
+  )
+}
+
 function PaymentsTable({ payments }: { payments: ReferralFeePayment[] }) {
   if (payments.length === 0) {
     return (
@@ -137,6 +177,7 @@ function PaymentsTable({ payments }: { payments: ReferralFeePayment[] }) {
               <th scope="col" className="px-4 py-3">Covers through</th>
               <th scope="col" className="hidden sm:table-cell px-4 py-3">Reference</th>
               <th scope="col" className="px-4 py-3 text-right">Amount</th>
+              <th scope="col" className="px-4 py-3">Status</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
@@ -153,6 +194,9 @@ function PaymentsTable({ payments }: { payments: ReferralFeePayment[] }) {
                 </td>
                 <td className="px-4 py-3 text-right text-gray-900 whitespace-nowrap">
                   {formatFeeAmount(payment.amount)}
+                </td>
+                <td className="px-4 py-3">
+                  <PaymentCoverageCell payment={payment} />
                 </td>
               </tr>
             ))}

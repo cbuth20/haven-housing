@@ -99,7 +99,7 @@ export async function fetchReferralFeeLines(): Promise<ReferralFeeLine[]> {
 export async function fetchReferralFeePayments(): Promise<ReferralFeePayment[]> {
   const { data, error } = await supabase
     .from('referral_fee_payments')
-    .select('id, payment_date, month_covered, amount, reference')
+    .select('id, payment_date, month_covered, amount, reference, lines_total, lines_paid')
     .order('payment_date', { ascending: false })
   if (error) throw new Error(error.message)
   return data ?? []
@@ -178,4 +178,10 @@ export async function inviteMembers(
 
 export async function removeMember(userId: string): Promise<void> {
   await post('partner-members-remove', { user_id: userId })
+}
+
+/** Emails a new setup link to someone who has not set up their account yet. */
+export async function resendInvitation(userId: string): Promise<string> {
+  const { message } = await post<{ message: string }>('partner-members-resend', { user_id: userId })
+  return message
 }

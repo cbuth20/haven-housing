@@ -193,3 +193,5 @@ export type ReferralCreateInput = z.infer<typeof ReferralCreateSchema>
 export const PartnerMemberRemoveSchema = z.object({
   user_id: z.string().uuid(),
 })
+
+export const PartnerMemberResendSchema = PartnerMemberRemoveSchema

@@ -1,4 +1,4 @@
-import type { ReferralFeeLine } from '@/types/partner'
+import type { ReferralFeeLine, ReferralFeePayment } from '@/types/partner'
 
 // Display logic for the Referral fees page. Every figure comes from
 // Salesforce; nothing here calculates what a partner is owed.
@@ -82,6 +82,35 @@ export function groupFeesByPlacement(lines: ReferralFeeLine[]): FeePlacement[] {
     group.lines.sort((a, b) => (a.earned_month ?? '').localeCompare(b.earned_month ?? ''))
   }
   return result.sort((a, b) => firstMonth(b).localeCompare(firstMonth(a)))
+}
+
+/**
+ * Whether a payment covered the fees Salesforce marked paid with it.
+ *
+ * - full: the amount paid equals the total of those fees
+ * - short: less was paid than those fees add up to (a partial payment)
+ * - over: more was paid than those fees add up to
+ * - unknown: Salesforce did not give both figures
+ */
+export type PaymentCoverage =
+  | { kind: 'full'; fees: number }
+  | { kind: 'short'; fees: number; paid: number; feesTotal: number }
+  | { kind: 'over'; fees: number; paid: number; feesTotal: number }
+  | { kind: 'unknown' }
+
+export function paymentCoverage(
+  payment: Pick<ReferralFeePayment, 'amount' | 'lines_total' | 'lines_paid'>
+): PaymentCoverage {
+  if (payment.amount === null || payment.lines_total === null) return { kind: 'unknown' }
+  // Compared in cents: NUMERIC columns can arrive as strings or as floats.
+  const paid = Math.round(Number(payment.amount) * 100)
+  const feesTotal = Math.round(Number(payment.lines_total) * 100)
+  if (!Number.isFinite(paid) || !Number.isFinite(feesTotal)) return { kind: 'unknown' }
+
+  const fees = Number(payment.lines_paid ?? 0)
+  if (paid === feesTotal) return { kind: 'full', fees }
+  const figures = { fees, paid: paid / 100, feesTotal: feesTotal / 100 }
+  return paid < feesTotal ? { kind: 'short', ...figures } : { kind: 'over', ...figures }
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']

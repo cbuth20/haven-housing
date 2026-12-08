@@ -98,4 +98,8 @@ export interface ReferralFeePayment {
   month_covered: string | null
   amount: number | null
   reference: string | null
+  /** Total of the referral fees Salesforce marked paid with this payment. */
+  lines_total: number | null
+  /** How many referral fees Salesforce marked paid with this payment. */
+  lines_paid: number | null
 }

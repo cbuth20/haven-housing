@@ -51,7 +51,11 @@ function getAppUrl(): string {
   return process.env.URL || process.env.NEXT_PUBLIC_APP_URL || 'https://havenhousingsolutions.com'
 }
 
-/** The profile row is created by the on_auth_user_created trigger; wait for it. */
+/**
+ * The profile row is created by the on_auth_user_created trigger; wait for it.
+ * A blank name is stored as null, replacing the email prefix the trigger
+ * falls back to, so the person types their real name when they set up.
+ */
 async function waitForProfile(userId: string, fullName: string): Promise<boolean> {
   for (let attempt = 0; attempt < 5; attempt++) {
     if (attempt > 0) {
@@ -59,13 +63,36 @@ async function waitForProfile(userId: string, fullName: string): Promise<boolean
     }
     const { data } = await supabaseAdmin
       .from('user_profiles')
-      .update({ full_name: fullName })
+      .update({ full_name: fullName || null })
       .eq('id', userId)
       .select('id')
       .maybeSingle()
     if (data) return true
   }
   return false
+}
+
+/**
+ * Emails a fresh sign-in link that takes the person to account setup.
+ * Used for the first invitation and for resending it.
+ */
+export async function sendPartnerInvitation(
+  email: string,
+  fullName: string | null
+): Promise<'sent' | 'no_link' | 'email_failed'> {
+  const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
+    type: 'magiclink',
+    email,
+  })
+
+  if (linkError || !linkData?.properties?.hashed_token) {
+    console.error('Failed to generate partner invitation link:', linkError)
+    return 'no_link'
+  }
+
+  const magicLink = `${getAppUrl()}/auth/callback?token_hash=${linkData.properties.hashed_token}&type=magiclink`
+  const emailResult = await sendInvitationEmail({ to: email, fullName: fullName ?? '', magicLink })
+  return emailResult.success ? 'sent' : 'email_failed'
 }
 
 /**
@@ -80,7 +107,7 @@ export async function inviteToCompany(
   input: PartnerInviteInput
 ): Promise<PartnerInviteResult> {
   const email = input.email.trim().toLowerCase()
-  const fullName = input.full_name.trim() || email.split('@')[0]
+  const fullName = input.full_name.trim()
 
   try {
     const { data: existing } = await supabaseAdmin
@@ -133,7 +160,7 @@ export async function inviteToCompany(
       email,
       password: randomUUID(),
       email_confirm: true,
-      user_metadata: { full_name: fullName },
+      user_metadata: fullName ? { full_name: fullName } : {},
     })
 
     if (authError || !authUser.user) {
@@ -162,21 +189,14 @@ export async function inviteToCompany(
       return { email, status: 'failed', message: 'Could not add this person' }
     }
 
-    const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
-      type: 'magiclink',
-      email,
-    })
+    const sent = await sendPartnerInvitation(email, fullName)
 
-    if (linkError || !linkData?.properties?.hashed_token) {
-      console.error('Failed to generate partner invitation link:', linkError)
+    if (sent === 'no_link') {
       await rollback()
       return { email, status: 'failed', message: 'Could not create the invitation link' }
     }
 
-    const magicLink = `${getAppUrl()}/auth/callback?token_hash=${linkData.properties.hashed_token}&type=magiclink`
-    const emailResult = await sendInvitationEmail({ to: email, fullName, magicLink })
-
-    if (!emailResult.success) {
+    if (sent === 'email_failed') {
       return {
         email,
         status: 'invited',
