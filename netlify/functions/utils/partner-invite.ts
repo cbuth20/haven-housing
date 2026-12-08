@@ -1,6 +1,11 @@
 import { randomUUID } from 'crypto'
 import { supabaseAdmin } from './supabase-client'
-import { sendInvitationEmail } from './email-service'
+import { getAppUrl } from './email-service'
+import {
+  buildPartnerAccessAddedEmail,
+  buildPartnerInvitationEmail,
+  sendPartnerEmail,
+} from './partner-emails'
 
 export type PartnerRole = 'member' | 'admin'
 
@@ -47,10 +52,6 @@ export async function getMembership(userId: string): Promise<CallerMembership | 
   }
 }
 
-function getAppUrl(): string {
-  return process.env.URL || process.env.NEXT_PUBLIC_APP_URL || 'https://havenhousingsolutions.com'
-}
-
 /**
  * The profile row is created by the on_auth_user_created trigger; wait for it.
  * A blank name is stored as null, replacing the email prefix the trigger
@@ -72,13 +73,36 @@ async function waitForProfile(userId: string, fullName: string): Promise<boolean
   return false
 }
 
+/** Who an invitation is from, for the email. */
+export interface InviteContext {
+  companyName: string
+  /** The company admin's name; null when Haven staff send it. */
+  invitedBy: string | null
+}
+
+/**
+ * The inviter's name for the email: a company admin's name or email, or null
+ * for Haven staff, whose invitations come from Haven Housing Solutions.
+ */
+export async function inviterName(userId: string, userRole: string): Promise<string | null> {
+  if (userRole === 'admin') return null
+  const { data } = await supabaseAdmin
+    .from('user_profiles')
+    .select('full_name, email')
+    .eq('id', userId)
+    .maybeSingle()
+  return data?.full_name?.trim() || data?.email || null
+}
+
 /**
  * Emails a fresh sign-in link that takes the person to account setup.
  * Used for the first invitation and for resending it.
  */
 export async function sendPartnerInvitation(
   email: string,
-  fullName: string | null
+  fullName: string | null,
+  role: PartnerRole,
+  context: InviteContext
 ): Promise<'sent' | 'no_link' | 'email_failed'> {
   const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
     type: 'magiclink',
@@ -90,21 +114,23 @@ export async function sendPartnerInvitation(
     return 'no_link'
   }
 
-  const magicLink = `${getAppUrl()}/auth/callback?token_hash=${linkData.properties.hashed_token}&type=magiclink`
-  const emailResult = await sendInvitationEmail({ to: email, fullName: fullName ?? '', magicLink })
-  return emailResult.success ? 'sent' : 'email_failed'
+  const setupLink = `${getAppUrl()}/auth/callback?token_hash=${linkData.properties.hashed_token}&type=magiclink`
+  const message = buildPartnerInvitationEmail({ to: email, fullName, role, ...context }, setupLink)
+  const result = await sendPartnerEmail(email, message)
+  return result.success ? 'sent' : 'email_failed'
 }
 
 /**
  * Gives one person access to a partner company's portal.
  *
- * New email addresses get an account plus an emailed sign-in link, the same way
- * Haven admins are invited. Existing accounts are attached to the company
- * without a new email.
+ * New email addresses get an account plus an emailed link to set it up.
+ * Existing accounts are attached to the company and told by email that they
+ * can sign in with their current password.
  */
 export async function inviteToCompany(
   companyId: string,
-  input: PartnerInviteInput
+  input: PartnerInviteInput,
+  context: InviteContext
 ): Promise<PartnerInviteResult> {
   const email = input.email.trim().toLowerCase()
   const fullName = input.full_name.trim()
@@ -112,7 +138,7 @@ export async function inviteToCompany(
   try {
     const { data: existing } = await supabaseAdmin
       .from('user_profiles')
-      .select('id, role')
+      .select('id, role, full_name')
       .eq('email', email)
       .maybeSingle()
 
@@ -147,10 +173,20 @@ export async function inviteToCompany(
         return { email, status: 'failed', message: 'Could not add this person' }
       }
 
+      const notice = buildPartnerAccessAddedEmail({
+        to: email,
+        fullName: existing.full_name,
+        role: input.role,
+        ...context,
+      })
+      const emailed = await sendPartnerEmail(email, notice)
+
       return {
         email,
         status: 'added_existing',
-        message: 'Already had an account; they can sign in with their existing password',
+        message: emailed.success
+          ? 'Already had an account; they can sign in with their existing password'
+          : 'Already had an account and was added, but the email telling them failed to send',
       }
     }
 
@@ -189,7 +225,7 @@ export async function inviteToCompany(
       return { email, status: 'failed', message: 'Could not add this person' }
     }
 
-    const sent = await sendPartnerInvitation(email, fullName)
+    const sent = await sendPartnerInvitation(email, fullName, input.role, context)
 
     if (sent === 'no_link') {
       await rollback()

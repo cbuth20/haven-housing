@@ -195,3 +195,8 @@ export const PartnerMemberRemoveSchema = z.object({
 })
 
 export const PartnerMemberResendSchema = PartnerMemberRemoveSchema
+
+export const PasswordResetRequestSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+  captchaToken: z.string().max(4096).optional(),
+})

@@ -2,7 +2,12 @@ import { Handler } from '@netlify/functions'
 import { supabaseAdmin } from './utils/supabase-client'
 import { requireAuth } from './utils/auth-middleware'
 import { PartnerInviteSchema } from './utils/validation'
-import { getMembership, inviteToCompany, PartnerInviteResult } from './utils/partner-invite'
+import {
+  getMembership,
+  inviterName,
+  inviteToCompany,
+  PartnerInviteResult,
+} from './utils/partner-invite'
 import { errorResponse, json, preflight } from './utils/http'
 
 /** Invites processed at the same time within one request. */
@@ -40,11 +45,16 @@ const handler: Handler = requireAuth(async (event) => {
 
     const { data: company } = await supabaseAdmin
       .from('partner_companies')
-      .select('id')
+      .select('id, name')
       .eq('id', companyId)
       .maybeSingle()
 
     if (!company) return json(404, { message: 'Company not found' })
+
+    const context = {
+      companyName: company.name as string,
+      invitedBy: await inviterName(event.userId, event.userRole),
+    }
 
     // The same address twice in one batch would race to create the account.
     const seen = new Set<string>()
@@ -57,7 +67,7 @@ const handler: Handler = requireAuth(async (event) => {
     const results: PartnerInviteResult[] = []
     for (let i = 0; i < members.length; i += CONCURRENCY) {
       const batch = members.slice(i, i + CONCURRENCY)
-      results.push(...(await Promise.all(batch.map((m) => inviteToCompany(companyId, m)))))
+      results.push(...(await Promise.all(batch.map((m) => inviteToCompany(companyId, m, context)))))
     }
 
     return json(200, { results })

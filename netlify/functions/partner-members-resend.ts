@@ -2,7 +2,12 @@ import { Handler } from '@netlify/functions'
 import { supabaseAdmin } from './utils/supabase-client'
 import { requireAuth } from './utils/auth-middleware'
 import { PartnerMemberResendSchema } from './utils/validation'
-import { getMembership, sendPartnerInvitation } from './utils/partner-invite'
+import {
+  getMembership,
+  inviterName,
+  sendPartnerInvitation,
+  type PartnerRole,
+} from './utils/partner-invite'
 import { errorResponse, json, preflight } from './utils/http'
 
 /**
@@ -21,7 +26,7 @@ const handler: Handler = requireAuth(async (event) => {
 
     const { data: target } = await supabaseAdmin
       .from('partner_members')
-      .select('company_id, user_profiles(email, full_name, is_onboarded)')
+      .select('company_id, role, user_profiles(email, full_name, is_onboarded), partner_companies(name)')
       .eq('user_id', targetId)
       .maybeSingle()
 
@@ -49,7 +54,11 @@ const handler: Handler = requireAuth(async (event) => {
       return json(400, { message: 'This person has already set up their account' })
     }
 
-    const sent = await sendPartnerInvitation(profile.email, profile.full_name)
+    const company = target.partner_companies as unknown as { name: string } | null
+    const sent = await sendPartnerInvitation(profile.email, profile.full_name, target.role as PartnerRole, {
+      companyName: company?.name ?? 'your company',
+      invitedBy: await inviterName(event.userId, event.userRole),
+    })
     if (sent === 'no_link') return json(500, { message: 'Could not create the invitation link' })
     if (sent === 'email_failed') return json(502, { message: 'The invitation email failed to send' })
 

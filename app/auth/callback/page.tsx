@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { getLandingPath } from '@/lib/landing-path'
+import { RECOVERY_FLAG } from '@/lib/password-rules'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { Suspense } from 'react'
 
@@ -43,8 +44,15 @@ function CallbackContent() {
             .eq('id', user.id)
             .single()
 
+          // Not set up yet: account setup chooses the password, reset link or not.
           if (profile && !profile.is_onboarded) {
             router.push('/onboard')
+            return
+          }
+
+          if (type === 'recovery') {
+            sessionStorage.setItem(RECOVERY_FLAG, '1')
+            router.push('/reset-password')
             return
           }
 

@@ -2,7 +2,7 @@ import * as postmark from 'postmark'
 
 let client: postmark.ServerClient | null = null
 
-function getPostmarkClient(): postmark.ServerClient | null {
+export function getPostmarkClient(): postmark.ServerClient | null {
   if (!process.env.POSTMARK_API_KEY) {
     console.warn('POSTMARK_API_KEY is not configured — skipping email')
     return null
@@ -13,16 +13,16 @@ function getPostmarkClient(): postmark.ServerClient | null {
   return client
 }
 
-function getFromEmail(): string {
+export function getFromEmail(): string {
   return process.env.POSTMARK_FROM_EMAIL || 'noreply@havenhousingsolutions.com'
 }
 
-function getAppUrl(): string {
+export function getAppUrl(): string {
   return process.env.URL || process.env.NEXT_PUBLIC_APP_URL || 'https://havenhousingsolutions.com'
 }
 
 /** Simple HTML entity encoding to prevent XSS in email templates */
-function escapeHtml(str: string): string {
+export function escapeHtml(str: string): string {
   return str
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -30,7 +30,7 @@ function escapeHtml(str: string): string {
     .replace(/"/g, '&quot;')
 }
 
-function emailLayout(content: string): string {
+export function emailLayout(content: string): string {
   return `
 <!DOCTYPE html>
 <html lang="en">
@@ -226,5 +226,84 @@ export async function sendTempPasswordEmail({
       success: false,
       error: error instanceof Error ? error.message : 'Unknown error',
     }
+  }
+}
+
+/** The password reset email: a one-time link to the page where they choose a new password. */
+export function buildPasswordResetEmail(
+  fullName: string | null,
+  resetLink: string,
+) {
+  const name = fullName?.trim();
+  const hello = name
+    ? {
+        html: `Hello <strong>${escapeHtml(name)}</strong>,`,
+        text: `Hello ${name},`,
+      }
+    : { html: "Hello,", text: "Hello," };
+  const intro =
+    "We received a request to reset the password for your Haven Housing Solutions account.";
+  const expiry =
+    "The button works once and expires after a short time. If it no longer works, request a new one from the sign-in page.";
+  const ignore =
+    "If you didn't ask to reset your password, you can ignore this email. Your password stays the same.";
+
+  const html = emailLayout(`
+      <p style="margin: 0 0 20px 0; font-size: 16px; line-height: 24px; color: #374151;">${hello.html}</p>
+      <p style="margin: 0 0 20px 0; font-size: 16px; line-height: 24px; color: #374151;">${escapeHtml(intro)}</p>
+      <table width="100%" cellpadding="0" cellspacing="0" style="margin: 28px 0;">
+        <tr>
+          <td align="center">
+            <a href="${escapeHtml(resetLink)}" style="display: inline-block; padding: 14px 32px; background-color: #1e40af; color: #ffffff; text-decoration: none; border-radius: 6px; font-size: 16px; font-weight: 600;">
+              Choose a new password
+            </a>
+          </td>
+        </tr>
+      </table>
+      <p style="margin: 0 0 8px 0; font-size: 14px; line-height: 20px; color: #6b7280;">${escapeHtml(expiry)}</p>
+      <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 20px; color: #6b7280;">${escapeHtml(ignore)}</p>
+      <p style="margin: 0; font-size: 16px; line-height: 24px; color: #374151;">
+        Thank you,<br>
+        <strong>Haven Housing Solutions</strong>
+      </p>
+    `);
+
+  const text = [
+    hello.text,
+    intro,
+    `Choose a new password: ${resetLink}`,
+    expiry,
+    ignore,
+    "Thank you,\nHaven Housing Solutions",
+  ].join("\n\n");
+  return { subject: "Reset your Haven Housing Solutions password", html, text };
+}
+
+export async function sendPasswordResetEmail(
+  to: string,
+  fullName: string | null,
+  resetLink: string,
+): Promise<{ success: boolean; error?: string }> {
+  const pmClient = getPostmarkClient();
+  if (!pmClient) return { success: true };
+
+  try {
+    const email = buildPasswordResetEmail(fullName, resetLink);
+    await pmClient.sendEmail({
+      From: `Haven Housing Solutions <${getFromEmail()}>`,
+      To: to,
+      Subject: email.subject,
+      HtmlBody: email.html,
+      TextBody: email.text,
+      MessageStream: "outbound",
+    });
+    console.log("Password reset email sent:", { to });
+    return { success: true };
+  } catch (error) {
+    console.error("Error sending password reset email:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error",
+    };
   }
 }

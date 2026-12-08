@@ -102,6 +102,11 @@ function LoginContent() {
               autoComplete="current-password"
               placeholder="Enter your password"
             />
+            <div className="text-right">
+              <Link href="/forgot-password" className="text-sm font-medium text-orange hover:text-orange-600">
+                Forgot your password?
+              </Link>
+            </div>
           </div>
 
           <div>

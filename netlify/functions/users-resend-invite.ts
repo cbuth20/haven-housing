@@ -2,6 +2,7 @@ import { Handler } from '@netlify/functions'
 import { supabaseAdmin } from './utils/supabase-client'
 import { requireAdmin } from './utils/auth-middleware'
 import { sendInvitationEmail } from './utils/email-service'
+import { sendPartnerInvitation, type PartnerRole } from './utils/partner-invite'
 
 const handler: Handler = requireAdmin(async (event) => {
   if (event.httpMethod === 'OPTIONS') {
@@ -47,6 +48,33 @@ const handler: Handler = requireAdmin(async (event) => {
         statusCode: 404,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: 'User not found' }),
+      }
+    }
+
+    // Partner company users get the partner portal invitation instead.
+    const { data: partner } = await supabaseAdmin
+      .from('partner_members')
+      .select('role, partner_companies(name)')
+      .eq('user_id', userId)
+      .maybeSingle()
+
+    if (partner) {
+      const company = partner.partner_companies as unknown as { name: string } | null
+      const sent = await sendPartnerInvitation(profile.email, profile.full_name, partner.role as PartnerRole, {
+        companyName: company?.name ?? 'your company',
+        invitedBy: null,
+      })
+      return {
+        statusCode: sent === 'sent' ? 200 : 500,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message:
+            sent === 'sent'
+              ? 'Invitation resent successfully'
+              : sent === 'no_link'
+                ? 'Failed to generate invitation link'
+                : 'Failed to send invitation email',
+        }),
       }
     }
 
