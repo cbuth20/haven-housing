@@ -93,7 +93,7 @@ export function InviteMembersForm({ companyId, allowAdminRole = false, onInvited
           onChange={(e) => setRole(e.target.value as PartnerRole)}
           options={[
             { value: 'member', label: 'Member: submits referrals, sees only their own' },
-            { value: 'admin', label: 'Admin: sees all company referrals and rebates, manages the team' },
+            { value: 'admin', label: 'Admin: sees all company referrals and referral fees, manages the team' },
           ]}
           disabled={isSending}
         />

@@ -79,7 +79,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     { name: 'Referrals', href: '/portal', icon: ClipboardDocumentListIcon },
     ...(isPartnerAdmin
       ? [
-          { name: 'Rebates', href: '/portal/rebates', icon: BanknotesIcon },
+          { name: 'Referral Fees', href: '/portal/referral-fees', icon: BanknotesIcon },
           { name: 'Team', href: '/portal/team', icon: UsersIcon },
         ]
       : []),
