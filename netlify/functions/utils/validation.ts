@@ -154,16 +154,17 @@ export const PartnerInviteSchema = z.object({
 const optionalText = (max: number) =>
   z.preprocess(emptyToNull, z.string().trim().max(max).nullable().optional())
 
-// Field lengths are conservative guesses until the Salesforce field sizes are confirmed.
+// Lengths match the Referral__c fields in Salesforce (checked in the sandbox
+// 2026-12-07). Salesforce Email fields hold 80 characters and Phone fields 40.
 export const ReferralCreateSchema = z
   .object({
     claim_number: optionalText(255),
-    insured_first_name: z.string().trim().min(1, 'First name is required').max(80),
+    insured_first_name: z.string().trim().min(1, 'First name is required').max(40),
     insured_last_name: z.string().trim().min(1, 'Last name is required').max(80),
     insured_phone: optionalText(40),
     insured_email: z.preprocess(
       emptyToNull,
-      z.string().trim().toLowerCase().email('Invalid email address').max(255).nullable().optional()
+      z.string().trim().toLowerCase().email('Invalid email address').max(80).nullable().optional()
     ),
     loss_address: optionalText(255),
     notes: optionalText(5000),

@@ -68,7 +68,7 @@ export default function NewReferralPage() {
             value={form.insured_first_name}
             onChange={set('insured_first_name')}
             required
-            maxLength={80}
+            maxLength={40}
             autoComplete="off"
           />
           <Input
@@ -99,7 +99,7 @@ export default function NewReferralPage() {
               type="email"
               value={form.insured_email}
               onChange={set('insured_email')}
-              maxLength={255}
+              maxLength={80}
               autoComplete="off"
             />
           </div>

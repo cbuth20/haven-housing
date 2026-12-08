@@ -8,6 +8,10 @@ export const REFERRAL_OBJECT = 'Referral__c'
 /** External ID on Referral__c. Holds the portal row id, so a repeated push updates the same record. */
 export const REFERRAL_EXTERNAL_ID_FIELD = 'Portal_Referral_Id__c'
 
+/** Salesforce Email fields hold 80 characters; Submitted_By_Name__c is Text(120). */
+const SUBMITTER_EMAIL_MAX = 80
+const SUBMITTER_NAME_MAX = 120
+
 export interface ReferralRow {
   id: string
   claim_number: string | null
@@ -37,8 +41,11 @@ export function buildReferralPayload(
   return {
     // The company always comes from the signed-in user's membership, never from the form.
     Partner__c: salesforceAccountId,
-    Submitted_By_Email__c: submitter?.email ?? null,
-    Submitted_By_Name__c: submitter?.full_name ?? null,
+    // The submitter's details come from their profile, not the form, so they are
+    // fitted to the Salesforce field sizes here rather than failing the push.
+    Submitted_By_Email__c:
+      submitter && submitter.email.length <= SUBMITTER_EMAIL_MAX ? submitter.email : null,
+    Submitted_By_Name__c: submitter?.full_name?.slice(0, SUBMITTER_NAME_MAX) ?? null,
     Submitted_At__c: new Date(referral.created_at).toISOString(),
     Claim_Number__c: referral.claim_number,
     Insured_First_Name__c: referral.insured_first_name,

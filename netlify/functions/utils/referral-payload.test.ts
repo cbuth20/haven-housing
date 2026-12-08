@@ -40,6 +40,15 @@ describe('buildReferralPayload', () => {
     expect(payload).not.toHaveProperty(REFERRAL_EXTERNAL_ID_FIELD)
   })
 
+  it('fits the submitter to the Salesforce field sizes', () => {
+    const payload = buildReferralPayload(referral, '001000000000001AAA', {
+      email: `${'a'.repeat(80)}@acme.com`,
+      full_name: 'N'.repeat(150),
+    })
+    expect(payload.Submitted_By_Email__c).toBeNull()
+    expect(payload.Submitted_By_Name__c).toHaveLength(120)
+  })
+
   it('sends null for optional fields that were left blank and for a removed submitter', () => {
     const payload = buildReferralPayload(
       { ...referral, claim_number: null, insured_phone: null, loss_address: null, notes: null },
