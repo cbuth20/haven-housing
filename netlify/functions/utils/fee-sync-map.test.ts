@@ -1,0 +1,186 @@
+import { describe, it, expect } from 'vitest'
+import {
+  buildCompanyByAccount,
+  linesQuery,
+  mapLine,
+  mapPayment,
+  referralStatusChanges,
+  soqlIdList,
+  staleIds,
+  type LineContext,
+  type SalesforceLineRecord,
+} from './fee-sync-map'
+
+const ACCOUNT_18 = '001000000000001AAA'
+const ACCOUNT_15 = '001000000000001'
+const COMPANY = 'c0000000-0000-4000-8000-000000000001'
+const REFERRAL = '11111111-2222-4333-8444-555555555555'
+const NOW = '2026-12-08T12:00:00.000Z'
+
+const companies = buildCompanyByAccount([{ id: COMPANY, salesforce_account_id: ACCOUNT_15 }])
+
+const line: SalesforceLineRecord = {
+  Id: 'a01000000000001AAA',
+  Partner__c: ACCOUNT_18,
+  Referral__c: 'a02000000000001AAA',
+  Referral__r: {
+    Portal_Referral_Id__c: REFERRAL,
+    Insured_Name__c: 'Jane Doe',
+    Claim_Number__c: 'CLM-1001',
+  },
+  Placement__c: '500000000000001AAA',
+  Type__c: 'Recurring',
+  Status__c: 'Open',
+  Earned_Month__c: '2027-01-01',
+  Period_Start__c: '2027-01-15',
+  Period_End__c: '2027-01-31',
+  Days__c: 17,
+  Rate__c: 300,
+  Amount__c: 170,
+  Paid_Date__c: null,
+  Rebate_Payment__c: null,
+}
+
+const context: LineContext = {
+  companies,
+  referralCompany: new Map([[REFERRAL, COMPANY]]),
+  paymentBySalesforceId: new Map([['a03000000000001AAA', 'p-1']]),
+  syncedAt: NOW,
+}
+
+describe('soqlIdList', () => {
+  it('quotes ids and drops anything that is not a Salesforce id', () => {
+    expect(soqlIdList([ACCOUNT_18, "x') OR Name != ('", '', ACCOUNT_15])).toBe(
+      `'${ACCOUNT_18}', '${ACCOUNT_15}'`
+    )
+  })
+
+  it('is used by the fee line query', () => {
+    expect(linesQuery([ACCOUNT_18])).toContain(`WHERE Partner__c IN ('${ACCOUNT_18}')`)
+  })
+})
+
+describe('buildCompanyByAccount', () => {
+  it('skips companies with no or a malformed account id', () => {
+    const map = buildCompanyByAccount([
+      { id: 'a', salesforce_account_id: null },
+      { id: 'b', salesforce_account_id: 'not an id' },
+      { id: 'c', salesforce_account_id: ACCOUNT_18 },
+    ])
+    expect([...map.values()]).toEqual(['c'])
+  })
+})
+
+describe('mapPayment', () => {
+  const payment = {
+    Id: 'a03000000000001AAA',
+    Partner__c: ACCOUNT_18,
+    Payment_Date__c: '2027-02-05',
+    Period__c: '2027-01-01',
+    Amount__c: 470,
+    Reference__c: 'ACH 1182',
+    Lines_Total__c: 470,
+    Lines_Paid__c: 2,
+  }
+
+  it('matches an 18 character account to a company stored with 15 characters', () => {
+    expect(mapPayment(payment, companies, NOW)).toEqual({
+      company_id: COMPANY,
+      salesforce_id: 'a03000000000001AAA',
+      payment_date: '2027-02-05',
+      month_covered: '2027-01-01',
+      amount: 470,
+      reference: 'ACH 1182',
+      lines_total: 470,
+      lines_paid: 2,
+      synced_at: NOW,
+    })
+  })
+
+  it('skips a payment for an account that is not a portal company', () => {
+    expect(mapPayment({ ...payment, Partner__c: '001000000000999AAA' }, companies, NOW)).toBeNull()
+  })
+})
+
+describe('mapLine', () => {
+  it('maps a recurring line and links it to the portal referral', () => {
+    expect(mapLine(line, context)).toEqual({
+      company_id: COMPANY,
+      salesforce_id: 'a01000000000001AAA',
+      referral_id: REFERRAL,
+      salesforce_placement_id: '500000000000001AAA',
+      insured_name: 'Jane Doe',
+      claim_number: 'CLM-1001',
+      fee_type: 'Recurring',
+      status: 'Open',
+      earned_month: '2027-01-01',
+      period_start: '2027-01-15',
+      period_end: '2027-01-31',
+      days: 17,
+      rate: 300,
+      amount: 170,
+      paid_date: null,
+      payment_id: null,
+      synced_at: NOW,
+    })
+  })
+
+  it('links a paid line to its payment row', () => {
+    const row = mapLine(
+      { ...line, Status__c: 'Paid', Paid_Date__c: '2027-02-05', Rebate_Payment__c: 'a03000000000001AAA' },
+      context
+    )
+    expect(row?.payment_id).toBe('p-1')
+    expect(row?.paid_date).toBe('2027-02-05')
+  })
+
+  it('keeps a phoned-in referral, which has no Referral record', () => {
+    const row = mapLine({ ...line, Referral__c: null, Referral__r: null }, context)
+    expect(row?.referral_id).toBeNull()
+    expect(row?.insured_name).toBeNull()
+    expect(row?.claim_number).toBeNull()
+  })
+
+  it('does not link a referral that belongs to another company', () => {
+    const row = mapLine(line, { ...context, referralCompany: new Map([[REFERRAL, 'other']]) })
+    expect(row?.referral_id).toBeNull()
+  })
+
+  it('skips a line for an account that is not a portal company', () => {
+    expect(mapLine({ ...line, Partner__c: null }, context)).toBeNull()
+  })
+})
+
+describe('referralStatusChanges', () => {
+  it('returns only portal referrals whose status changed', () => {
+    const changes = referralStatusChanges(
+      [
+        { Id: 'a02000000000001AAA', Portal_Referral_Id__c: 'r1', Status__c: 'Placed' },
+        { Id: 'a02000000000002AAA', Portal_Referral_Id__c: 'r2', Status__c: 'Received' },
+        { Id: 'a02000000000003AAA', Portal_Referral_Id__c: 'unknown', Status__c: 'Placed' },
+        { Id: 'a02000000000004AAA', Portal_Referral_Id__c: null, Status__c: 'Placed' },
+      ],
+      [
+        { id: 'r1', status: 'Received' },
+        { id: 'r2', status: 'Received' },
+      ]
+    )
+    expect(changes).toEqual([
+      { id: 'r1', status: 'Placed', salesforce_referral_id: 'a02000000000001AAA' },
+    ])
+  })
+})
+
+describe('staleIds', () => {
+  it('returns stored rows that Salesforce no longer has', () => {
+    expect(
+      staleIds(
+        [
+          { id: '1', salesforce_id: 'A' },
+          { id: '2', salesforce_id: 'B' },
+        ],
+        ['A']
+      )
+    ).toEqual(['2'])
+  })
+})

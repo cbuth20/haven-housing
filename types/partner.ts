@@ -66,3 +66,36 @@ export interface PartnerInviteResult {
   status: 'invited' | 'added_existing' | 'skipped' | 'failed'
   message?: string
 }
+
+/** One referral fee line: a one-time fee, or one month of a recurring fee. */
+export interface ReferralFeeLine {
+  id: string
+  /** Groups the lines of one placement. Null only for unusual data. */
+  salesforce_placement_id: string | null
+  referral_id: string | null
+  /** Null for a referral that was phoned in rather than submitted here. */
+  insured_name: string | null
+  claim_number: string | null
+  /** One-Time or Recurring. */
+  fee_type: string | null
+  /** Open, Paid or Void (set by Salesforce). */
+  status: string
+  /** First day of the month the fee is earned in, as YYYY-MM-DD. */
+  earned_month: string | null
+  period_start: string | null
+  period_end: string | null
+  days: number | null
+  rate: number | null
+  amount: number | null
+  paid_date: string | null
+  payment_id: string | null
+}
+
+export interface ReferralFeePayment {
+  id: string
+  payment_date: string | null
+  /** First day of the month the payment covers, as YYYY-MM-DD. */
+  month_covered: string | null
+  amount: number | null
+  reference: string | null
+}

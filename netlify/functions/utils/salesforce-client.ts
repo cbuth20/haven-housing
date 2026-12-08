@@ -180,6 +180,21 @@ export class SalesforceClient {
   }
 
   /**
+   * Run a SOQL query and return every record, following Salesforce's paging.
+   */
+  async query<T>(soql: string): Promise<T[]> {
+    const records: T[] = []
+    let path: string | null = `/services/data/v62.0/query?q=${encodeURIComponent(soql)}`
+    while (path) {
+      const page: { records?: T[]; done?: boolean; nextRecordsUrl?: string } =
+        await this.request(path, 'GET')
+      records.push(...(page.records ?? []))
+      path = page.done === false && page.nextRecordsUrl ? page.nextRecordsUrl : null
+    }
+    return records
+  }
+
+  /**
    * Create or update a record, matched on an external ID field.
    * Returns the record's Salesforce ID.
    *

@@ -48,7 +48,7 @@ CREATE TABLE referrals (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   company_id UUID NOT NULL REFERENCES partner_companies(id) ON DELETE RESTRICT,
   -- Kept when the submitter's account is removed, so the company's history
-  -- and rebate totals stay intact.
+  -- and referral fee totals stay intact.
   submitted_by UUID REFERENCES user_profiles(id) ON DELETE SET NULL,
   -- Form fields. Each maps to a field on the Salesforce Referral object.
   claim_number TEXT,
@@ -185,3 +185,95 @@ CREATE POLICY "Partner admins can view own company referrals"
 CREATE POLICY "Partner admins can view own company profiles"
   ON user_profiles FOR SELECT
   USING (is_partner_admin_of(id));
+
+-- ---------------------------------------------------------------------------
+-- Referral fees
+--
+-- Copies of the Salesforce Rebate (Rebate__c) and Rebate Payment
+-- (Rebate_Payment__c) records, refreshed by the partner sync. Salesforce
+-- calculates every figure; nothing here is edited by hand. Partners see the
+-- word "referral fee", never "rebate".
+--
+-- Only company admins and Haven admins can read these. Members never see
+-- money.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE referral_fee_payments (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  company_id UUID NOT NULL REFERENCES partner_companies(id) ON DELETE RESTRICT,
+  -- Id of the Salesforce Rebate Payment record.
+  salesforce_id TEXT NOT NULL UNIQUE,
+  payment_date DATE,
+  -- First day of the month the payment covers.
+  month_covered DATE,
+  amount NUMERIC(12, 2),
+  reference TEXT,
+  -- Total and count of the lines Salesforce marked Paid with this payment.
+  lines_total NUMERIC(12, 2),
+  lines_paid INTEGER,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX referral_fee_payments_company_idx
+  ON referral_fee_payments (company_id, payment_date DESC);
+
+CREATE TABLE referral_fee_lines (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  company_id UUID NOT NULL REFERENCES partner_companies(id) ON DELETE RESTRICT,
+  -- Id of the Salesforce Rebate record.
+  salesforce_id TEXT NOT NULL UNIQUE,
+  -- The portal referral this fee came from. NULL for a referral that was
+  -- phoned in rather than submitted here.
+  referral_id UUID REFERENCES referrals(id) ON DELETE SET NULL,
+  -- Salesforce Placement Request id. Used only to group a placement's lines.
+  salesforce_placement_id TEXT,
+  insured_name TEXT,
+  claim_number TEXT,
+  -- One-Time or Recurring.
+  fee_type TEXT,
+  -- Open, Paid or Void. Not constrained so Salesforce can add a value; the
+  -- partner policy below shows only the three known ones.
+  status TEXT NOT NULL,
+  -- First day of the month the fee is earned in.
+  earned_month DATE,
+  period_start DATE,
+  period_end DATE,
+  days INTEGER,
+  rate NUMERIC(12, 2),
+  amount NUMERIC(12, 2),
+  paid_date DATE,
+  payment_id UUID REFERENCES referral_fee_payments(id) ON DELETE SET NULL,
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX referral_fee_lines_company_idx
+  ON referral_fee_lines (company_id, earned_month DESC);
+
+ALTER TABLE referral_fee_payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE referral_fee_lines ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON referral_fee_payments, referral_fee_lines FROM anon;
+REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON referral_fee_payments, referral_fee_lines FROM authenticated;
+GRANT SELECT ON referral_fee_payments, referral_fee_lines TO authenticated;
+
+CREATE POLICY "Haven admins can view all referral fee payments"
+  ON referral_fee_payments FOR SELECT
+  USING (is_admin());
+
+CREATE POLICY "Partner admins can view own company referral fee payments"
+  ON referral_fee_payments FOR SELECT
+  USING (is_partner_admin() AND company_id = current_partner_company_id());
+
+CREATE POLICY "Haven admins can view all referral fee lines"
+  ON referral_fee_lines FOR SELECT
+  USING (is_admin());
+
+-- A status Salesforce adds later stays hidden from partners until the portal
+-- is taught how to show it.
+CREATE POLICY "Partner admins can view own company referral fee lines"
+  ON referral_fee_lines FOR SELECT
+  USING (
+    is_partner_admin()
+    AND company_id = current_partner_company_id()
+    AND status IN ('Open', 'Paid', 'Void')
+  );

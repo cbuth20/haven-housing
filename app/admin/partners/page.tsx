@@ -8,7 +8,7 @@ import { Modal } from '@/components/common/Modal'
 import { InviteMembersForm } from '@/components/partner/InviteMembersForm'
 import { TeamList } from '@/components/partner/TeamList'
 import { useTeam } from '@/hooks/useTeam'
-import { createCompany, fetchCompanies, updateCompany } from '@/lib/partner-api'
+import { createCompany, fetchCompanies, runPartnerSync, updateCompany } from '@/lib/partner-api'
 import type { PartnerCompany } from '@/types/partner'
 
 function CreateCompanyForm({
@@ -145,11 +145,40 @@ function CompanyPanel({
   )
 }
 
+/** Runs the Salesforce sync now instead of waiting for the hourly run. */
+function SyncNowButton({ onMessage }: { onMessage: (message: { ok: boolean; text: string }) => void }) {
+  const [isSyncing, setIsSyncing] = useState(false)
+
+  const sync = async () => {
+    setIsSyncing(true)
+    try {
+      const result = await runPartnerSync()
+      const summary = `${result.statusesUpdated} referral status updates, ${result.lines} referral fee lines, ${result.payments} payments.`
+      onMessage(
+        result.errors.length > 0
+          ? { ok: false, text: `Sync finished with problems. ${result.errors.join(' ')}` }
+          : { ok: true, text: `Synced with Salesforce: ${summary}` }
+      )
+    } catch (err) {
+      onMessage({ ok: false, text: err instanceof Error ? err.message : 'Sync failed' })
+    } finally {
+      setIsSyncing(false)
+    }
+  }
+
+  return (
+    <Button variant="outline" size="sm" onClick={sync} isLoading={isSyncing}>
+      Sync with Salesforce
+    </Button>
+  )
+}
+
 export default function PartnersPage() {
   const [companies, setCompanies] = useState<PartnerCompany[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [syncMessage, setSyncMessage] = useState<{ ok: boolean; text: string } | null>(null)
 
   useEffect(() => {
     let canceled = false
@@ -187,10 +216,26 @@ export default function PartnersPage() {
             Companies with access to the referral portal, and their teams.
           </p>
         </div>
-        <Button variant="primary" size="sm" onClick={() => setIsCreateOpen(true)}>
-          Add Company
-        </Button>
+        <div className="flex items-center gap-2">
+          <SyncNowButton onMessage={setSyncMessage} />
+          <Button variant="primary" size="sm" onClick={() => setIsCreateOpen(true)}>
+            Add Company
+          </Button>
+        </div>
       </div>
+
+      {syncMessage && (
+        <div
+          role="status"
+          className={`px-4 py-3 rounded border text-sm ${
+            syncMessage.ok
+              ? 'bg-green-50 border-green-200 text-green-700'
+              : 'bg-red-50 border-red-200 text-red-700'
+          }`}
+        >
+          {syncMessage.text}
+        </div>
+      )}
 
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">{error}</div>

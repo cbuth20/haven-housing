@@ -7,6 +7,8 @@ import type {
   PartnerRole,
   PartnerTeamMember,
   Referral,
+  ReferralFeeLine,
+  ReferralFeePayment,
   ReferralInput,
 } from '@/types/partner'
 
@@ -79,6 +81,43 @@ export async function fetchReferrals(): Promise<Referral[]> {
     const submitter = user_profiles as unknown as { full_name: string | null; email: string } | null
     return { ...row, submitter_name: submitter?.full_name || submitter?.email || null }
   })
+}
+
+/** Referral fee lines for the signed-in admin's company. Members get none. */
+export async function fetchReferralFeeLines(): Promise<ReferralFeeLine[]> {
+  const { data, error } = await supabase
+    .from('referral_fee_lines')
+    .select(
+      'id, salesforce_placement_id, referral_id, insured_name, claim_number, fee_type, status, earned_month, period_start, period_end, days, rate, amount, paid_date, payment_id'
+    )
+    .order('earned_month')
+  if (error) throw new Error(error.message)
+  return data ?? []
+}
+
+/** Referral fee payments for the signed-in admin's company, newest first. */
+export async function fetchReferralFeePayments(): Promise<ReferralFeePayment[]> {
+  const { data, error } = await supabase
+    .from('referral_fee_payments')
+    .select('id, payment_date, month_covered, amount, reference')
+    .order('payment_date', { ascending: false })
+  if (error) throw new Error(error.message)
+  return data ?? []
+}
+
+export interface PartnerSyncSummary {
+  referralsResent: number
+  statusesUpdated: number
+  payments: number
+  lines: number
+  removed: number
+  errors: string[]
+}
+
+/** Haven admins only: run the Salesforce sync now. */
+export async function runPartnerSync(): Promise<PartnerSyncSummary> {
+  const { result } = await post<{ result: PartnerSyncSummary }>('partner-sync', {})
+  return result
 }
 
 export async function createReferral(input: ReferralInput): Promise<void> {
