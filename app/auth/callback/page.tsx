@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { getLandingPath } from '@/lib/landing-path'
@@ -8,12 +9,35 @@ import { RECOVERY_FLAG } from '@/lib/password-rules'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { Suspense } from 'react'
 
+interface LinkFailure {
+  isRecovery: boolean
+  signedInAs: string | null
+  continueTo: string
+}
+
 function CallbackContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const [error, setError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<LinkFailure | null>(null)
 
   useEffect(() => {
+    /**
+     * Someone already signed in would otherwise be bounced from /login to
+     * their own pages with no word that the link didn't work, so say so here.
+     */
+    const showFailure = async () => {
+      const { data } = await supabase.auth.getSession()
+      if (!data.session) {
+        router.push('/login?error=invalid_link')
+        return
+      }
+      setFailure({
+        isRecovery: searchParams.get('type') === 'recovery',
+        signedInAs: data.session.user.email ?? null,
+        continueTo: await getLandingPath(data.session.user.id),
+      })
+    }
+
     const handleCallback = async () => {
       const tokenHash = searchParams.get('token_hash')
       const type = searchParams.get('type')
@@ -31,7 +55,7 @@ function CallbackContent() {
 
         if (verifyError) {
           console.error('OTP verification failed:', verifyError)
-          router.push('/login?error=invalid_link')
+          await showFailure()
           return
         }
 
@@ -51,7 +75,7 @@ function CallbackContent() {
           }
 
           if (type === 'recovery') {
-            sessionStorage.setItem(RECOVERY_FLAG, '1')
+            sessionStorage.setItem(RECOVERY_FLAG, user.id)
             router.push('/reset-password')
             return
           }
@@ -64,18 +88,32 @@ function CallbackContent() {
         router.push('/admin')
       } catch (err) {
         console.error('Callback error:', err)
-        router.push('/login?error=invalid_link')
+        await showFailure().catch(() => router.push('/login?error=invalid_link'))
       }
     }
 
     handleCallback()
   }, [router, searchParams])
 
-  if (error) {
+  if (failure) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <p className="text-red-600">{error}</p>
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
+        <div className="max-w-md text-center space-y-4">
+          <h1 className="text-2xl font-heading font-bold text-navy">This link no longer works</h1>
+          <p className="text-gray-600">
+            It has expired or was already used.
+            {failure.signedInAs && <> You&apos;re still signed in as {failure.signedInAs}.</>}
+          </p>
+          <div className="flex flex-col items-center gap-2">
+            <Link href={failure.continueTo} className="font-medium text-orange hover:text-orange-600">
+              Continue as {failure.signedInAs ?? 'this account'}
+            </Link>
+            {failure.isRecovery && (
+              <Link href="/forgot-password" className="font-medium text-orange hover:text-orange-600">
+                Request a new reset link
+              </Link>
+            )}
+          </div>
         </div>
       </div>
     )

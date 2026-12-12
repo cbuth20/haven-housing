@@ -13,6 +13,14 @@ const STATUS_STYLE: Record<string, string> = {
   'In Progress': 'bg-blue-100 text-blue-800',
   Placed: 'bg-green-100 text-green-800',
   'Not Placed': 'bg-amber-100 text-amber-800',
+  'Already Received': 'bg-purple-100 text-purple-800',
+}
+
+/** Partner-facing wording where Salesforce's status name doesn't fit. */
+const STATUS_LABEL: Record<string, string> = {
+  // A claim Haven already had (the carrier sent it first). Earns no fee
+  // unless Haven credits the partner, which moves it back to the normal flow.
+  'Already Received': 'Already in progress with HHS',
 }
 
 function formatDate(value: string) {
@@ -106,14 +114,23 @@ function ReferralsContent() {
                   {referrals.map((r) => (
                     <tr key={r.id}>
                       <td className="px-4 py-3 font-medium text-gray-900">
-                        {r.insured_first_name} {r.insured_last_name}
+                        {[r.insured_first_name, r.insured_last_name].filter(Boolean).join(' ') || (
+                          <span className="font-normal text-gray-400">Name not given</span>
+                        )}
                       </td>
                       <td className="hidden md:table-cell px-4 py-3 text-gray-700">
                         {r.claim_number || <span className="text-gray-400">None</span>}
                       </td>
                       {isPartnerAdmin && (
                         <td className="hidden md:table-cell px-4 py-3 text-gray-700">
-                          {r.submitter_name || <span className="text-gray-400">Former team member</span>}
+                          {r.submitter_name ? (
+                            <>
+                              {r.submitter_name}
+                              {r.submitter_left && <span className="text-gray-400"> (former team member)</span>}
+                            </>
+                          ) : (
+                            <span className="text-gray-400">Former team member</span>
+                          )}
                         </td>
                       )}
                       <td className="px-4 py-3 text-gray-700">{formatDate(r.created_at)}</td>
@@ -123,7 +140,7 @@ function ReferralsContent() {
                             STATUS_STYLE[r.status] ?? 'bg-gray-100 text-gray-800'
                           }`}
                         >
-                          {r.status}
+                          {STATUS_LABEL[r.status] ?? r.status}
                         </span>
                       </td>
                     </tr>

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { supabase } from '@/lib/supabase'
 import { UserProfile } from '@/types/user'
 import type { Session } from '@supabase/supabase-js'
+import { RECOVERY_FLAG } from '@/lib/password-rules'
 
 interface AuthState {
   session: Session | null
@@ -90,6 +91,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   signOut: async () => {
+    // A reset link left half-used must not outlive the session it started.
+    if (typeof window !== 'undefined') sessionStorage.removeItem(RECOVERY_FLAG)
     const { error } = await supabase.auth.signOut()
     if (error) {
       // Still clear local state

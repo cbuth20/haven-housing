@@ -72,14 +72,20 @@ export async function fetchReferrals(): Promise<Referral[]> {
   const { data, error } = await supabase
     .from('referrals')
     .select(
-      'id, company_id, submitted_by, claim_number, insured_first_name, insured_last_name, insured_phone, insured_email, loss_address, notes, status, created_at, user_profiles(full_name, email)'
+      'id, company_id, submitted_by, submitted_by_name, claim_number, insured_first_name, insured_last_name, insured_phone, insured_email, loss_address, notes, status, created_at, user_profiles(full_name, email)'
     )
     .order('created_at', { ascending: false })
   if (error) throw new Error(error.message)
 
   return (data ?? []).map(({ user_profiles, ...row }) => {
     const submitter = user_profiles as unknown as { full_name: string | null; email: string } | null
-    return { ...row, submitter_name: submitter?.full_name || submitter?.email || null }
+    // A profile the viewer can't see belongs to someone no longer on the team;
+    // fall back to the name saved with the referral.
+    return {
+      ...row,
+      submitter_name: submitter?.full_name || submitter?.email || row.submitted_by_name || null,
+      submitter_left: !submitter,
+    }
   })
 }
 

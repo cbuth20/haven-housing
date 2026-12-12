@@ -29,14 +29,21 @@ const handler: Handler = requireAuth(async (event) => {
 
     const input = ReferralCreateSchema.parse(JSON.parse(event.body || '{}'))
 
+    const { data: profile } = await supabaseAdmin
+      .from('user_profiles')
+      .select('full_name, email')
+      .eq('id', event.userId)
+      .maybeSingle()
+
     const { data: referral, error } = await supabaseAdmin
       .from('referrals')
       .insert({
         company_id: membership.company_id,
         submitted_by: event.userId,
+        submitted_by_name: profile?.full_name?.trim() || profile?.email || null,
         claim_number: input.claim_number ?? null,
-        insured_first_name: input.insured_first_name,
-        insured_last_name: input.insured_last_name,
+        insured_first_name: input.insured_first_name ?? null,
+        insured_last_name: input.insured_last_name ?? null,
         insured_phone: input.insured_phone ?? null,
         insured_email: input.insured_email ?? null,
         loss_address: input.loss_address ?? null,

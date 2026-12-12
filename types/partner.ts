@@ -31,18 +31,22 @@ export interface Referral {
   id: string
   company_id: string
   submitted_by: string | null
+  /** The submitter's name when they sent it. */
+  submitted_by_name: string | null
   claim_number: string | null
-  insured_first_name: string
-  insured_last_name: string
+  insured_first_name: string | null
+  insured_last_name: string | null
   insured_phone: string | null
   insured_email: string | null
   loss_address: string | null
   notes: string | null
-  /** Received, In Progress, Placed or Not Placed (set by Salesforce). */
+  /** Received, In Progress, Placed, Not Placed or Already Received (set by Salesforce). */
   status: string
   created_at: string
-  /** Who submitted it. Null when that account is gone or not visible to the viewer. */
+  /** Who submitted it: their current name, or the one saved when they sent it. */
   submitter_name: string | null
+  /** The submitter is no longer on the team (their profile isn't visible). */
+  submitter_left: boolean
 }
 
 export interface ReferralInput {

@@ -24,6 +24,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     user,
     isAuthenticated,
     isLoading,
+    profileMissing,
     company,
     isPartnerMember,
     isPartnerAdmin,
@@ -50,6 +51,35 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
 
   if (!isAuthenticated || (user && !user.is_onboarded)) {
     return null
+  }
+
+  if (profileMissing) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
+        <div className="max-w-md text-center space-y-4">
+          <h1 className="text-2xl font-heading font-bold text-navy">We couldn&apos;t load your account</h1>
+          <p className="text-gray-600">
+            Try again in a moment. If it keeps happening, contact Haven Housing Solutions.
+          </p>
+          <div className="flex justify-center gap-6">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="font-medium text-orange hover:text-orange-600"
+            >
+              Try again
+            </button>
+            <button
+              type="button"
+              onClick={() => signOut().finally(() => router.push('/login'))}
+              className="font-medium text-gray-600 hover:text-gray-800"
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   if (!isPartnerMember) {

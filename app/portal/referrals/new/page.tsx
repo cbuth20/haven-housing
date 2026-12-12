@@ -34,8 +34,8 @@ export default function NewReferralPage() {
     e.preventDefault()
     setError(null)
 
-    if (!form.insured_phone.trim() && !form.insured_email.trim()) {
-      setError('Enter a phone number or an email for the insured so we can reach them.')
+    if (!Object.values(form).some((value) => value.trim())) {
+      setError('Fill in at least one field so we know who to help.')
       return
     }
 
@@ -58,6 +58,7 @@ export default function NewReferralPage() {
         <h1 className="text-xl font-heading font-bold text-navy mt-2">New referral</h1>
         <p className="text-gray-600 mt-2">
           Tell us who needs housing. Our team will contact them and you can follow the status here.
+          Every field is optional: share what you have, and the more we get, the faster we can help.
         </p>
       </div>
 
@@ -67,7 +68,6 @@ export default function NewReferralPage() {
             label="Insured first name"
             value={form.insured_first_name}
             onChange={set('insured_first_name')}
-            required
             maxLength={40}
             autoComplete="off"
           />
@@ -75,7 +75,6 @@ export default function NewReferralPage() {
             label="Insured last name"
             value={form.insured_last_name}
             onChange={set('insured_last_name')}
-            required
             maxLength={80}
             autoComplete="off"
           />
@@ -83,7 +82,7 @@ export default function NewReferralPage() {
 
         <fieldset className="space-y-2">
           <legend className="text-sm text-gray-600">
-            How can we reach the insured? Give a phone number, an email, or both.
+            How can we reach the insured? A phone number, an email, or both, if you have them.
           </legend>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <Input
@@ -110,7 +109,7 @@ export default function NewReferralPage() {
           value={form.claim_number}
           onChange={set('claim_number')}
           maxLength={255}
-          helperText="Optional. Add it if the claim has been opened."
+          helperText="Add it if the claim has been opened."
         />
 
         <Input
@@ -118,7 +117,7 @@ export default function NewReferralPage() {
           value={form.loss_address}
           onChange={set('loss_address')}
           maxLength={255}
-          helperText="Optional. The address of the damaged home."
+          helperText="The address of the damaged home."
         />
 
         <Textarea
@@ -127,7 +126,7 @@ export default function NewReferralPage() {
           onChange={set('notes')}
           maxLength={5000}
           rows={4}
-          helperText="Optional. Household size, pets, timing, or anything else that helps."
+          helperText="Household size, pets, timing, or anything else that helps."
         />
 
         {error && (

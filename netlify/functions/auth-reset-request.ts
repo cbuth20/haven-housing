@@ -10,11 +10,21 @@ import { errorResponse, json, preflight } from './utils/http'
 const RESEND_AFTER_SECONDS = 60
 
 /**
+ * Every answer takes at least this long, whether or not the address has an
+ * account, so timing doesn't reveal it either. Sending the email usually takes
+ * well under this.
+ */
+const MIN_RESPONSE_MS = 1500
+
+/**
  * The same answer whether or not the address has an account, was throttled,
  * or failed to send, so the form cannot be used to find out who has one.
  */
-const generic = () =>
-  json(200, { message: 'If that email has an account, we sent a link to reset the password.' })
+async function generic(startedAt: number) {
+  const wait = MIN_RESPONSE_MS - (Date.now() - startedAt)
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait))
+  return json(200, { message: 'If that email has an account, we sent a link to reset the password.' })
+}
 
 /** Checks a Cloudflare Turnstile token when TURNSTILE_SECRET_KEY is set. */
 async function captchaPasses(token: string | undefined, ip: string | undefined): Promise<boolean> {
@@ -46,9 +56,10 @@ const handler: Handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return preflight('POST')
   if (event.httpMethod !== 'POST') return json(405, { message: 'Method not allowed' })
 
+  const startedAt = Date.now()
   try {
     const body = JSON.parse(event.body || '{}')
-    if (isBotSubmission(body)) return generic()
+    if (isBotSubmission(body)) return generic(startedAt)
 
     const { email, captchaToken } = PasswordResetRequestSchema.parse(body)
 
@@ -59,13 +70,13 @@ const handler: Handler = async (event) => {
 
     // By sign-in email (auth.users), not user_profiles.email.
     const profile = await findAccountByEmail(email)
-    if (!profile) return generic()
+    if (!profile) return generic(startedAt)
 
     // Supabase records when the last reset link was made; use it as the throttle.
     const { data: authUser } = await supabaseAdmin.auth.admin.getUserById(profile.id)
     const lastSent = authUser.user?.recovery_sent_at
     if (lastSent && Date.now() - new Date(lastSent).getTime() < RESEND_AFTER_SECONDS * 1000) {
-      return generic()
+      return generic(startedAt)
     }
 
     const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
@@ -74,12 +85,12 @@ const handler: Handler = async (event) => {
     })
     if (linkError || !linkData?.properties?.hashed_token) {
       console.error('Failed to generate password reset link:', linkError)
-      return generic()
+      return generic(startedAt)
     }
 
     const resetLink = `${getAppUrl()}/auth/callback?token_hash=${linkData.properties.hashed_token}&type=recovery`
     await sendPasswordResetEmail(email, profile.full_name, resetLink)
-    return generic()
+    return generic(startedAt)
   } catch (error) {
     return errorResponse(error, 'Error requesting password reset')
   }

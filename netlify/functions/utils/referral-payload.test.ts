@@ -51,11 +51,21 @@ describe('buildReferralPayload', () => {
 
   it('sends null for optional fields that were left blank and for a removed submitter', () => {
     const payload = buildReferralPayload(
-      { ...referral, claim_number: null, insured_phone: null, loss_address: null, notes: null },
+      {
+        ...referral,
+        claim_number: null,
+        insured_first_name: null,
+        insured_last_name: null,
+        insured_phone: null,
+        loss_address: null,
+        notes: null,
+      },
       '001000000000001AAA',
       null
     )
     expect(payload.Claim_Number__c).toBeNull()
+    expect(payload.Insured_First_Name__c).toBeNull()
+    expect(payload.Insured_Last_Name__c).toBeNull()
     expect(payload.Insured_Phone__c).toBeNull()
     expect(payload.Loss_Address__c).toBeNull()
     expect(payload.Notes__c).toBeNull()

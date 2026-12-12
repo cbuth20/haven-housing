@@ -25,14 +25,19 @@ CREATE TABLE partner_companies (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   name TEXT NOT NULL,
   -- Salesforce Account this company maps to. Filled in once the Salesforce
-  -- side exists.
-  salesforce_account_id TEXT UNIQUE,
+  -- side exists. Unique by its first 15 characters (index below).
+  salesforce_account_id TEXT,
   is_active BOOLEAN NOT NULL DEFAULT true,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE UNIQUE INDEX partner_companies_name_key ON partner_companies (lower(name));
+-- The 15 and 18 character forms of one Salesforce id share their first 15
+-- characters (case matters in those 15), so one account can't be linked to
+-- two companies by pasting it in each form.
+CREATE UNIQUE INDEX partner_companies_salesforce_account_key
+  ON partner_companies (left(salesforce_account_id, 15));
 
 CREATE TABLE partner_members (
   -- One company per user: the user id is the primary key.
@@ -50,15 +55,21 @@ CREATE TABLE referrals (
   -- Kept when the submitter's account is removed, so the company's history
   -- and referral fee totals stay intact.
   submitted_by UUID REFERENCES user_profiles(id) ON DELETE SET NULL,
+  -- The submitter's name when they sent it, so the company admin still sees
+  -- who it was after that person leaves the team or their account is removed.
+  submitted_by_name TEXT,
   -- Form fields. Each maps to a field on the Salesforce Referral object.
+  -- All optional: partners won't always have every detail. Salesforce
+  -- creates the insured Contact only when a last name is given.
   claim_number TEXT,
-  insured_first_name TEXT NOT NULL,
-  insured_last_name TEXT NOT NULL,
+  insured_first_name TEXT,
+  insured_last_name TEXT,
   insured_phone TEXT,
   insured_email TEXT,
   loss_address TEXT,
   notes TEXT,
-  -- Mirrors Referral__c.Status__c (Received, In Progress, Placed, Not Placed).
+  -- Mirrors Referral__c.Status__c (Received, In Progress, Placed, Not Placed,
+  -- Already Received).
   -- Not constrained here so Salesforce can add a value without a migration.
   status TEXT NOT NULL DEFAULT 'Received',
   -- Id of the Salesforce Referral record. This row's id is its
@@ -164,7 +175,7 @@ GRANT SELECT ON partner_companies, partner_members TO authenticated;
 -- Salesforce error text and is for server-side use only. Queries from the
 -- browser must name their columns; SELECT * is refused.
 GRANT SELECT (
-  id, company_id, submitted_by, claim_number, insured_first_name, insured_last_name,
+  id, company_id, submitted_by, submitted_by_name, claim_number, insured_first_name, insured_last_name,
   insured_phone, insured_email, loss_address, notes, status, salesforce_referral_id,
   salesforce_synced_at, created_at, updated_at
 ) ON referrals TO authenticated;
@@ -271,6 +282,10 @@ CREATE TABLE referral_fee_lines (
 
 CREATE INDEX referral_fee_lines_company_idx
   ON referral_fee_lines (company_id, earned_month DESC);
+-- Lines are looked up by payment and by referral, and both foreign keys need
+-- an index so deleting a payment or referral doesn't scan the table.
+CREATE INDEX referral_fee_lines_payment_id_idx ON referral_fee_lines (payment_id);
+CREATE INDEX referral_fee_lines_referral_id_idx ON referral_fee_lines (referral_id);
 
 ALTER TABLE referral_fee_payments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE referral_fee_lines ENABLE ROW LEVEL SECURITY;

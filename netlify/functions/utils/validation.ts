@@ -173,8 +173,8 @@ const optionalText = (max: number) =>
 export const ReferralCreateSchema = z
   .object({
     claim_number: optionalText(255),
-    insured_first_name: z.string().trim().min(1, 'First name is required').max(40),
-    insured_last_name: z.string().trim().min(1, 'Last name is required').max(80),
+    insured_first_name: optionalText(40),
+    insured_last_name: optionalText(80),
     insured_phone: optionalText(40),
     insured_email: z.preprocess(
       emptyToNull,
@@ -183,9 +183,10 @@ export const ReferralCreateSchema = z
     loss_address: optionalText(255),
     notes: optionalText(5000),
   })
-  .refine((data) => data.insured_phone || data.insured_email, {
-    message: 'A phone number or an email for the insured is required',
-    path: ['insured_phone'],
+  // Every field is optional (Haven's call, 2026-12-09: partners won't always
+  // have the same details), but a referral must say something.
+  .refine((data) => Object.values(data).some((value) => value), {
+    message: 'Fill in at least one field',
   })
 
 export type ReferralCreateInput = z.infer<typeof ReferralCreateSchema>

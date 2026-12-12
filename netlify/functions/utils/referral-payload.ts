@@ -15,8 +15,8 @@ const SUBMITTER_NAME_MAX = 120
 export interface ReferralRow {
   id: string
   claim_number: string | null
-  insured_first_name: string
-  insured_last_name: string
+  insured_first_name: string | null
+  insured_last_name: string | null
   insured_phone: string | null
   insured_email: string | null
   loss_address: string | null

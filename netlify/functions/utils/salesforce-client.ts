@@ -43,7 +43,9 @@ export class SalesforceClient {
       wait = Math.min(wait, this.deadline - Date.now())
       if (wait <= 0) return Promise.reject(new Error('Salesforce call skipped: out of time'))
     }
-    return fetch(url, { ...init, signal: AbortSignal.timeout(wait) })
+    // AbortSignal.timeout throws on a fractional delay, and a shared time
+    // budget (a third of the sync's, say) is often fractional.
+    return fetch(url, { ...init, signal: AbortSignal.timeout(Math.max(1, Math.floor(wait))) })
   }
 
   /** With no argument, uses the main site's credentials (contact form leads). */
@@ -63,7 +65,10 @@ export class SalesforceClient {
       throw new Error('Salesforce credentials not configured')
     }
 
-    const tokenUrl = `${this.loginUrl.replace(/\/+$/, '')}/services/oauth2/token`
+    // Accept a bare host ("my-org.my.salesforce.com") as well as a full URL.
+    const base = this.loginUrl.trim().replace(/\/+$/, '')
+    const origin = /^https?:\/\//i.test(base) ? base : `https://${base}`
+    const tokenUrl = `${origin}/services/oauth2/token`
     console.log('Salesforce auth attempt:', tokenUrl)
 
     const params = new URLSearchParams({

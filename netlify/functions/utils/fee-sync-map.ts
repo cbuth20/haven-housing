@@ -34,18 +34,23 @@ export function soqlIdList(ids: string[]): string {
 export const REFERRAL_STATUS_QUERY =
   'SELECT Id, Portal_Referral_Id__c, Status__c FROM Referral__c WHERE Portal_Referral_Id__c != null'
 
+/**
+ * Only payouts accounting has confirmed. Status__c is Pending (prepared, not
+ * yet sent), Paid or Cancelled, and Paid and Cancelled are final (Merrick,
+ * 2026-12-11), so a payout appears here once it is Paid and never changes back.
+ */
 export function paymentsQuery(accountIds: string[]): string {
   return (
     'SELECT Id, Partner__c, Payment_Date__c, Period__c, Amount__c, Reference__c, ' +
     'Lines_Total__c, Lines_Paid__c FROM Rebate_Payment__c ' +
-    `WHERE Partner__c IN (${soqlIdList(accountIds)})`
+    `WHERE Partner__c IN (${soqlIdList(accountIds)}) AND Status__c = 'Paid'`
   )
 }
 
 export function linesQuery(accountIds: string[]): string {
   return (
     'SELECT Id, Partner__c, Referral__c, Referral__r.Portal_Referral_Id__c, ' +
-    'Referral__r.Insured_Name__c, Referral__r.Claim_Number__c, Placement__c, Type__c, ' +
+    'Referral__r.Insured_Name__c, Referral__r.Claim_Number__c, Placement_Key__c, Type__c, ' +
     'Status__c, Earned_Month__c, Period_Start__c, Period_End__c, Days__c, Rate__c, ' +
     'Amount__c, Paid_Date__c, Rebate_Payment__c FROM Rebate__c ' +
     `WHERE Partner__c IN (${soqlIdList(accountIds)})`
@@ -78,7 +83,12 @@ export interface SalesforceLineRecord {
     Insured_Name__c: string | null
     Claim_Number__c: string | null
   } | null
-  Placement__c: string | null
+  /**
+   * The Placement Request (Case) id, as text. A formula over Placement__c:
+   * the lookup itself is hidden from the integration login, which has no
+   * access to Cases by design.
+   */
+  Placement_Key__c: string | null
   Type__c: string | null
   Status__c: string | null
   Earned_Month__c: string | null
@@ -188,7 +198,7 @@ export function mapLine(record: SalesforceLineRecord, context: LineContext): Fee
     company_id: companyId,
     salesforce_id: record.Id,
     referral_id: referralId,
-    salesforce_placement_id: record.Placement__c,
+    salesforce_placement_id: record.Placement_Key__c,
     insured_name: record.Referral__r?.Insured_Name__c?.trim() || null,
     claim_number: record.Referral__r?.Claim_Number__c?.trim() || null,
     fee_type: record.Type__c,

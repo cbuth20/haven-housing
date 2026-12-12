@@ -4,6 +4,7 @@ import {
   linesQuery,
   mapLine,
   mapPayment,
+  paymentsQuery,
   referralStatusChanges,
   soqlIdList,
   staleIds,
@@ -28,7 +29,7 @@ const line: SalesforceLineRecord = {
     Insured_Name__c: 'Jane Doe',
     Claim_Number__c: 'CLM-1001',
   },
-  Placement__c: '500000000000001AAA',
+  Placement_Key__c: '500000000000001AAA',
   Type__c: 'Recurring',
   Status__c: 'Open',
   Earned_Month__c: '2027-01-01',
@@ -57,6 +58,13 @@ describe('soqlIdList', () => {
 
   it('is used by the fee line query', () => {
     expect(linesQuery([ACCOUNT_18])).toContain(`WHERE Partner__c IN ('${ACCOUNT_18}')`)
+  })
+})
+
+describe('paymentsQuery', () => {
+  it('reads only confirmed payouts for the linked accounts', () => {
+    const soql = paymentsQuery([ACCOUNT_18])
+    expect(soql).toContain(`WHERE Partner__c IN ('${ACCOUNT_18}') AND Status__c = 'Paid'`)
   })
 })
 

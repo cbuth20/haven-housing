@@ -10,5 +10,9 @@ export function passwordProblem(password: string): string | null {
   return null
 }
 
-/** Set by /auth/callback when a password reset link was used; read by /reset-password. */
+/**
+ * Set by /auth/callback when a password reset link was used; read by
+ * /reset-password. Holds the id of the account the link was for, so the form
+ * is offered only to that account and not to whoever signs in later in the tab.
+ */
 export const RECOVERY_FLAG = 'haven:password-recovery'

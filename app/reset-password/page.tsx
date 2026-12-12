@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/hooks/useAuth'
+import { useAuthStore } from '@/store/auth-store'
 import { getLandingPath } from '@/lib/landing-path'
 import { passwordProblem, RECOVERY_FLAG } from '@/lib/password-rules'
 import { Button } from '@/components/common/Button'
@@ -19,7 +20,9 @@ import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 export default function ResetPasswordPage() {
   const router = useRouter()
   const { isLoading: authLoading, isAuthenticated } = useAuth()
-  const [fromLink, setFromLink] = useState<boolean | null>(null)
+  const sessionUserId = useAuthStore((s) => s.session?.user?.id ?? null)
+  // Account the reset link was for; '' when there was none.
+  const [linkUserId, setLinkUserId] = useState<string | null>(null)
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -28,8 +31,11 @@ export default function ResetPasswordPage() {
   useEffect(() => {
     // Session storage is only readable after mount, in the browser.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setFromLink(sessionStorage.getItem(RECOVERY_FLAG) === '1')
+    setLinkUserId(sessionStorage.getItem(RECOVERY_FLAG) ?? '')
   }, [])
+
+  // Only the account that opened the link gets the form.
+  const fromLink = !!linkUserId && linkUserId === sessionUserId
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -62,7 +68,7 @@ export default function ResetPasswordPage() {
     }
   }
 
-  if (authLoading || fromLink === null) {
+  if (authLoading || linkUserId === null) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <LoadingSpinner size="lg" />

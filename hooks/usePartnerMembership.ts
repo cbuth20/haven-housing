@@ -53,12 +53,16 @@ export function usePartnerMembership() {
   }, [userId])
 
   const current = userId && state.loadedFor === userId ? state : EMPTY
-  const isLoading = authLoading || (isAuthenticated && current.loadedFor === null)
+  // Signed in, but the profile didn't load (missing row or a failed request).
+  // Without it there is no membership to load, so stop waiting.
+  const profileMissing = isAuthenticated && !authLoading && !user
+  const isLoading = authLoading || (isAuthenticated && !profileMissing && current.loadedFor === null)
 
   return {
     user,
     isAuthenticated,
     isLoading,
+    profileMissing,
     company: current.company,
     role: current.role,
     isPartnerMember: !!current.company,
