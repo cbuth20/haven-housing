@@ -49,8 +49,9 @@ async function captchaPasses(token: string | undefined, ip: string | undefined):
 
 /**
  * Someone who forgot their password asks for a reset link. The link opens
- * /auth/callback, which signs them in for this purpose only and sends them to
- * /reset-password to choose a new one.
+ * /auth/callback, which signs them in and sends them to /reset-password to
+ * choose a new one. The sign-in is a normal session: like any emailed link,
+ * it proves they control the inbox.
  */
 const handler: Handler = async (event) => {
   if (event.httpMethod === 'OPTIONS') return preflight('POST')
@@ -72,9 +73,13 @@ const handler: Handler = async (event) => {
     const profile = await findAccountByEmail(email)
     if (!profile) return generic(startedAt)
 
-    // Supabase records when the last reset link was made; use it as the throttle.
+    // Our own record of the last reset email, kept in app_metadata (server-only).
+    // Not Supabase's recovery_sent_at: making any sign-in link, such as a
+    // partner invitation, sets that too, which would silently drop a reset
+    // asked for just after an invite.
     const { data: authUser } = await supabaseAdmin.auth.admin.getUserById(profile.id)
-    const lastSent = authUser.user?.recovery_sent_at
+    const appMetadata = authUser.user?.app_metadata ?? {}
+    const lastSent = appMetadata.password_reset_sent_at as string | undefined
     if (lastSent && Date.now() - new Date(lastSent).getTime() < RESEND_AFTER_SECONDS * 1000) {
       return generic(startedAt)
     }
@@ -90,6 +95,9 @@ const handler: Handler = async (event) => {
 
     const resetLink = `${getAppUrl()}/auth/callback?token_hash=${linkData.properties.hashed_token}&type=recovery`
     await sendPasswordResetEmail(email, profile.full_name, resetLink)
+    await supabaseAdmin.auth.admin.updateUserById(profile.id, {
+      app_metadata: { ...appMetadata, password_reset_sent_at: new Date().toISOString() },
+    })
     return generic(startedAt)
   } catch (error) {
     return errorResponse(error, 'Error requesting password reset')

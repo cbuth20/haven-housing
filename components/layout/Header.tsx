@@ -160,6 +160,9 @@ export function Header() {
                       <DropdownLink href="/admin/users" icon={UsersIcon}>
                         Users
                       </DropdownLink>
+                      <DropdownLink href="/admin/partners" icon={BriefcaseIcon}>
+                        Partners
+                      </DropdownLink>
                       <div className="border-t border-gray-200 my-1"></div>
                     </>
                   )}

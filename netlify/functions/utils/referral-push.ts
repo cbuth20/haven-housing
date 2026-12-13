@@ -1,6 +1,11 @@
 import { supabaseAdmin } from './supabase-client'
 import { createPortalSalesforceClient, type SalesforceClient } from './salesforce-client'
-import { loadMembersForContacts, syncMemberContacts } from './member-contacts'
+import { loadMembersForContacts, syncMemberContacts, withContactLease } from './member-contacts'
+import {
+  contactVerifyQuery,
+  verifiedContact,
+  type SalesforceContactRecord,
+} from './referral-sync-map'
 import {
   buildReferralPayload,
   REFERRAL_EXTERNAL_ID_FIELD,
@@ -14,6 +19,9 @@ export type ReferralPushOutcome =
   | { status: 'pending'; reason: string }
   | { status: 'failed'; reason: string }
 
+/** Long enough for one member's Contact lookup and create. */
+const CONTACT_LEASE_SECONDS = 20
+
 /** Longest error text kept on the row. */
 const MAX_ERROR_LENGTH = 500
 
@@ -21,27 +29,35 @@ const MAX_ERROR_LENGTH = 500
 const CONTACT_REJECTED = /Submitted_By__c|ENTITY_IS_DELETED|INVALID_CROSS_REFERENCE_KEY|FIELD_FILTER_VALIDATION/
 
 /**
- * The submitter's Contact on the company's account. Links one now if the
- * sync hasn't yet. Null when there is none: the referral is still sent, with
- * the submitter's name and email.
+ * The submitter's Contact on the company's account, checked against
+ * Salesforce first: a stored link may point at a Contact since deleted,
+ * merged or moved to another account. Links one now if there is none.
+ * Null when there is none: the referral is still sent, with the submitter's
+ * name and email.
  */
 async function submitterContact(
   client: SalesforceClient,
   userId: string,
   companyId: string
 ): Promise<string | null> {
-  const { data: member } = await supabaseAdmin
-    .from('partner_members')
-    .select('company_id, salesforce_contact_id')
-    .eq('user_id', userId)
-    .maybeSingle()
-  // Someone who has left the company, or moved to another, is not its submitter now.
-  if (!member || member.company_id !== companyId) return null
-  if (member.salesforce_contact_id) return member.salesforce_contact_id
-
   try {
-    const result = await syncMemberContacts(client, await loadMembersForContacts(userId))
-    return result.contactIds.get(userId) ?? null
+    const [member] = await loadMembersForContacts(userId)
+    // Someone who has left the company, or moved to another, is not its submitter now.
+    if (!member || member.company_id !== companyId) return null
+
+    if (member.salesforce_contact_id) {
+      const found = await client.query<SalesforceContactRecord>(
+        contactVerifyQuery([member.salesforce_contact_id])
+      )
+      const contact = verifiedContact(member.salesforce_contact_id, member.account_id, found)
+      if (contact) return contact.Id
+    }
+
+    // Only while no other run is creating Contacts; otherwise the sync links them.
+    const linked = await withContactLease(CONTACT_LEASE_SECONDS, () =>
+      syncMemberContacts(client, [member])
+    )
+    return linked?.contactIds.get(userId) ?? null
   } catch (err) {
     console.error('Referral push: could not link the submitter to a Contact', userId, err)
     return null

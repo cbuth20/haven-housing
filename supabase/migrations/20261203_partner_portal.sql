@@ -166,6 +166,12 @@ GRANT EXECUTE ON FUNCTION auth_user_id_by_email(TEXT) TO service_role;
 -- partner invitation meant for that address.
 REVOKE UPDATE ON user_profiles FROM anon, authenticated;
 
+-- Nor are profiles created or deleted from the browser: the signup trigger
+-- (SECURITY DEFINER) creates them. The old insert policy let a signed-in user
+-- whose profile row was missing create one with any role, including admin.
+DROP POLICY IF EXISTS "Allow user creation on signup" ON user_profiles;
+REVOKE INSERT, DELETE, TRUNCATE ON user_profiles FROM anon, authenticated;
+
 -- ---------------------------------------------------------------------------
 -- Row level security
 -- ---------------------------------------------------------------------------
@@ -329,3 +335,48 @@ CREATE POLICY "Partner admins can view own company referral fee lines"
     AND company_id = current_partner_company_id()
     AND status IN ('Open', 'Paid', 'Void')
   );
+
+-- ---------------------------------------------------------------------------
+-- Salesforce Contact lock
+--
+-- Linking a member to a Contact may create one. Two runs at once (the hourly
+-- sync, "Sync now", a referral push) could both find none and both create
+-- one, so creating is done only while holding this lease. A lease that
+-- outlives a crashed run simply expires.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE partner_contact_lease (
+  -- One row at most.
+  id BOOLEAN PRIMARY KEY DEFAULT true CHECK (id),
+  holder UUID NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
+ALTER TABLE partner_contact_lease ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON partner_contact_lease FROM anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON partner_contact_lease TO service_role;
+
+-- True when `holder` now holds the lease for `seconds`: it was free, expired,
+-- or already theirs.
+CREATE OR REPLACE FUNCTION claim_partner_contact_lease(holder UUID, seconds INTEGER)
+RETURNS BOOLEAN AS $$
+  WITH claimed AS (
+    INSERT INTO partner_contact_lease AS l (id, holder, expires_at)
+    VALUES (true, claim_partner_contact_lease.holder, NOW() + make_interval(secs => seconds))
+    ON CONFLICT (id) DO UPDATE
+      SET holder = EXCLUDED.holder, expires_at = EXCLUDED.expires_at
+      WHERE l.expires_at < NOW() OR l.holder = EXCLUDED.holder
+    RETURNING 1
+  )
+  SELECT EXISTS (SELECT 1 FROM claimed)
+$$ LANGUAGE sql VOLATILE SET search_path = public;
+
+CREATE OR REPLACE FUNCTION release_partner_contact_lease(holder UUID)
+RETURNS VOID AS $$
+  DELETE FROM partner_contact_lease l WHERE l.holder = release_partner_contact_lease.holder
+$$ LANGUAGE sql VOLATILE SET search_path = public;
+
+REVOKE EXECUTE ON FUNCTION claim_partner_contact_lease(UUID, INTEGER) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION release_partner_contact_lease(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION claim_partner_contact_lease(UUID, INTEGER) TO service_role;
+GRANT EXECUTE ON FUNCTION release_partner_contact_lease(UUID) TO service_role;

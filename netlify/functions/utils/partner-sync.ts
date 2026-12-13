@@ -18,7 +18,7 @@ import {
   type SalesforcePaymentRecord,
   type SalesforceReferralRecord,
 } from './fee-sync-map'
-import { loadMembersForContacts, syncMemberContacts } from './member-contacts'
+import { loadMembersForContacts, syncMemberContacts, withContactLease } from './member-contacts'
 import {
   phoneReferralChanges,
   phoneReferralRow,
@@ -111,13 +111,24 @@ async function resendUnsent(client: SalesforceClient, stopAt: number): Promise<n
 }
 
 /** Copies each referral's status from Salesforce. Returns how many changed. */
-async function syncStatuses(client: SalesforceClient): Promise<number> {
+async function syncStatuses(
+  client: SalesforceClient,
+  linked: { id: string; salesforce_account_id: string }[]
+): Promise<number> {
   const records = await client.query<SalesforceReferralRecord>(REFERRAL_STATUS_QUERY)
-  const local = await loadAll<{ id: string; status: string }>('Loading referrals', (from, to) =>
-    supabaseAdmin.from('referrals').select('id, status').order('id').range(from, to)
+  const local = await loadAll<{ id: string; status: string; company_id: string }>(
+    'Loading referrals',
+    (from, to) =>
+      supabaseAdmin
+        .from('referrals')
+        .select('id, status, company_id')
+        .eq('source', 'portal')
+        .order('id')
+        .range(from, to)
   )
 
-  const changes = referralStatusChanges(records, local)
+  const accountOfCompany = new Map(linked.map((c) => [c.id, salesforceIdKey(c.salesforce_account_id)]))
+  const changes = referralStatusChanges(records, local, accountOfCompany)
   for (const change of changes) {
     const { error: updateError } = await supabaseAdmin
       .from('referrals')
@@ -137,7 +148,8 @@ async function syncStatuses(client: SalesforceClient): Promise<number> {
 async function syncPhonedIn(
   client: SalesforceClient,
   companies: CompanyByAccount,
-  accountIds: string[]
+  accountIds: string[],
+  problems: string[]
 ): Promise<number> {
   const records = await client.query<SalesforcePartnerReferral>(referralsQuery(accountIds))
 
@@ -174,7 +186,33 @@ async function syncPhonedIn(
       .range(from, to)
   )
 
-  const { upserts, staleIds: stale } = phoneReferralChanges(rows, stored)
+  // A Referral sent from here whose portal id was cleared in Salesforce looks
+  // phoned in. It must not take over the portal row, which has the same
+  // Salesforce id; it is reported instead.
+  const portalIds = new Set(
+    (
+      await loadAll<{ salesforce_referral_id: string }>('Loading sent referrals', (from, to) =>
+        supabaseAdmin
+          .from('referrals')
+          .select('salesforce_referral_id')
+          .eq('source', 'portal')
+          .not('salesforce_referral_id', 'is', null)
+          .order('id')
+          .range(from, to)
+      )
+    ).map((r) => salesforceIdKey(r.salesforce_referral_id))
+  )
+  const clashing = rows.filter((r) => portalIds.has(salesforceIdKey(r.salesforce_referral_id)))
+  for (const row of clashing) {
+    problems.push(
+      `Salesforce Referral ${row.salesforce_referral_id} came from the portal but has lost its Portal Referral Id; restore it in Salesforce`
+    )
+  }
+
+  const { upserts, staleIds: stale } = phoneReferralChanges(
+    rows.filter((r) => !clashing.includes(r)),
+    stored
+  )
   // Marked as sent so the portal never pushes them back to Salesforce.
   const syncedAt = new Date().toISOString()
   for (const batch of chunks(upserts)) {
@@ -351,10 +389,6 @@ export async function runPartnerSync(budgetMs: number): Promise<PartnerSyncResul
     }
   })
 
-  await step('referral statuses', async () => {
-    result.statusesUpdated = await syncStatuses(client)
-  })
-
   // Loaded once for the steps that work per linked company.
   let linked: { id: string; salesforce_account_id: string }[] | null = null
   const linkedCompanies = async () => {
@@ -372,9 +406,22 @@ export async function runPartnerSync(budgetMs: number): Promise<PartnerSyncResul
     }
   }
 
+  await step('referral statuses', async () => {
+    await linkedCompanies()
+    result.statusesUpdated = await syncStatuses(client, linked ?? [])
+  })
+
   // Before phoned-in referrals, so new links are used to match submitters.
   await step('member contacts', async () => {
-    const contacts = await syncMemberContacts(client, await loadMembersForContacts())
+    const members = await loadMembersForContacts()
+    // Held for the rest of the run at most; released as soon as linking ends.
+    const contacts = await withContactLease((deadline - Date.now()) / 1000 + 5, () =>
+      syncMemberContacts(client, members)
+    )
+    if (!contacts) {
+      result.errors.push('member contacts: skipped, another run was linking Contacts; the next run will')
+      return
+    }
     result.contactsLinked = contacts.linked
     // Not a failure of the run, but someone at Haven needs to act on each.
     result.errors.push(...contacts.problems.map((p) => `member contacts: ${p}`))
@@ -383,7 +430,9 @@ export async function runPartnerSync(budgetMs: number): Promise<PartnerSyncResul
   await step('phoned-in referrals', async () => {
     const { companies, accountIds } = await linkedCompanies()
     if (companies.size === 0) return
-    result.phonedInUpdated = await syncPhonedIn(client, companies, accountIds)
+    const problems: string[] = []
+    result.phonedInUpdated = await syncPhonedIn(client, companies, accountIds, problems)
+    result.errors.push(...problems.map((p) => `phoned-in referrals: ${p}`))
   })
 
   await step('referral fees', async () => {

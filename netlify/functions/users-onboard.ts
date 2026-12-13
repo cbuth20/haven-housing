@@ -25,6 +25,22 @@ const handler: Handler = requireAuth(async (event) => {
   }
 
   try {
+    // Setup happens once. Afterwards a password is changed only through the
+    // emailed reset link, so a borrowed or stolen session can't use this to
+    // lock the owner out.
+    const { data: current } = await supabaseAdmin
+      .from('user_profiles')
+      .select('is_onboarded')
+      .eq('id', event.userId)
+      .maybeSingle()
+    if (current?.is_onboarded) {
+      return {
+        statusCode: 409,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: 'Your account is already set up' }),
+      }
+    }
+
     const body = JSON.parse(event.body || '{}')
     const { password, full_name } = body
 

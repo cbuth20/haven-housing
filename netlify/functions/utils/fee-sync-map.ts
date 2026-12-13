@@ -32,7 +32,7 @@ export function soqlIdList(ids: string[]): string {
 }
 
 export const REFERRAL_STATUS_QUERY =
-  'SELECT Id, Portal_Referral_Id__c, Status__c FROM Referral__c WHERE Portal_Referral_Id__c != null'
+  'SELECT Id, Portal_Referral_Id__c, Status__c, Partner__c FROM Referral__c WHERE Portal_Referral_Id__c != null'
 
 /**
  * Only payouts accounting has confirmed. Status__c is Pending (prepared, not
@@ -61,6 +61,7 @@ export interface SalesforceReferralRecord {
   Id: string
   Portal_Referral_Id__c: string | null
   Status__c: string | null
+  Partner__c: string | null
 }
 
 export interface SalesforcePaymentRecord {
@@ -231,21 +232,28 @@ export interface ReferralStatusChange {
 
 /**
  * Portal referrals whose status in Salesforce differs from the stored one.
- * Salesforce records that match no portal referral are ignored.
+ * Salesforce records that match no portal referral are ignored, and so is a
+ * record whose partner isn't the referral's company (a copied record, or a
+ * portal id typed by hand), so it can't change another company's referral.
+ *
+ * `accountOfCompany` maps each linked company to `salesforceIdKey` of its
+ * account. A company with none (since unlinked) is not checked.
  */
 export function referralStatusChanges(
   records: SalesforceReferralRecord[],
-  local: { id: string; status: string }[]
+  local: { id: string; status: string; company_id: string }[],
+  accountOfCompany: Map<string, string> = new Map()
 ): ReferralStatusChange[] {
-  const current = new Map(local.map((r) => [r.id, r.status]))
+  const current = new Map(local.map((r) => [r.id, r]))
   const changes: ReferralStatusChange[] = []
   for (const record of records) {
     const id = record.Portal_Referral_Id__c
     if (!id || !record.Status__c) continue
     const stored = current.get(id)
-    if (stored !== undefined && stored !== record.Status__c) {
-      changes.push({ id, status: record.Status__c, salesforce_referral_id: record.Id })
-    }
+    if (!stored || stored.status === record.Status__c) continue
+    const account = accountOfCompany.get(stored.company_id)
+    if (account && (!record.Partner__c || salesforceIdKey(record.Partner__c) !== account)) continue
+    changes.push({ id, status: record.Status__c, salesforce_referral_id: record.Id })
   }
   return changes
 }

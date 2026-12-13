@@ -18,6 +18,26 @@ import type {
 /** Must not exceed PARTNER_INVITE_BATCH_LIMIT in netlify/functions/utils/validation.ts. */
 const INVITE_CHUNK_SIZE = 10
 
+/** Rows per request. Supabase returns at most 1,000 at a time. */
+const PAGE_SIZE = 1000
+
+/**
+ * Reads every row, a page at a time, so lists past the server's row limit are
+ * not silently cut short. `page` must order by a unique column last so pages
+ * don't overlap or skip rows.
+ */
+async function fetchAllRows<T>(
+  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>
+): Promise<T[]> {
+  const rows: T[] = []
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await page(from, from + PAGE_SIZE - 1)
+    if (error) throw new Error(error.message)
+    rows.push(...(data ?? []))
+    if (!data || data.length < PAGE_SIZE) return rows
+  }
+}
+
 async function post<T>(endpoint: string, body: unknown): Promise<T> {
   const response = await fetch(`/.netlify/functions/${endpoint}`, {
     method: 'POST',
@@ -69,15 +89,18 @@ export async function fetchTeam(companyId: string): Promise<PartnerTeamMember[]>
 /** Referrals the signed-in user is allowed to see, newest first. */
 export async function fetchReferrals(): Promise<Referral[]> {
   // Columns are named because the table does not allow SELECT * from the browser.
-  const { data, error } = await supabase
-    .from('referrals')
-    .select(
-      'id, company_id, source, submitted_by, submitted_by_name, claim_number, insured_first_name, insured_last_name, insured_phone, insured_email, loss_address, notes, status, created_at, user_profiles(full_name, email)'
-    )
-    .order('created_at', { ascending: false })
-  if (error) throw new Error(error.message)
+  const data = await fetchAllRows((from, to) =>
+    supabase
+      .from('referrals')
+      .select(
+        'id, company_id, source, submitted_by, submitted_by_name, claim_number, insured_first_name, insured_last_name, insured_phone, insured_email, loss_address, notes, status, created_at, user_profiles(full_name, email)'
+      )
+      .order('created_at', { ascending: false })
+      .order('id')
+      .range(from, to)
+  )
 
-  return (data ?? []).map(({ user_profiles, ...row }) => {
+  return data.map(({ user_profiles, ...row }) => {
     const submitter = user_profiles as unknown as { full_name: string | null; email: string } | null
     // A profile the viewer can't see belongs to someone no longer on the team;
     // fall back to the name saved with the referral.
@@ -92,24 +115,29 @@ export async function fetchReferrals(): Promise<Referral[]> {
 
 /** Referral fee lines for the signed-in admin's company. Members get none. */
 export async function fetchReferralFeeLines(): Promise<ReferralFeeLine[]> {
-  const { data, error } = await supabase
-    .from('referral_fee_lines')
-    .select(
-      'id, salesforce_placement_id, referral_id, insured_name, claim_number, fee_type, status, earned_month, period_start, period_end, days, rate, amount, paid_date, payment_id'
-    )
-    .order('earned_month')
-  if (error) throw new Error(error.message)
-  return data ?? []
+  // Every line is needed: the totals are added up from them.
+  return fetchAllRows((from, to) =>
+    supabase
+      .from('referral_fee_lines')
+      .select(
+        'id, salesforce_placement_id, referral_id, insured_name, claim_number, fee_type, status, earned_month, period_start, period_end, days, rate, amount, paid_date, payment_id'
+      )
+      .order('earned_month')
+      .order('id')
+      .range(from, to)
+  )
 }
 
 /** Referral fee payments for the signed-in admin's company, newest first. */
 export async function fetchReferralFeePayments(): Promise<ReferralFeePayment[]> {
-  const { data, error } = await supabase
-    .from('referral_fee_payments')
-    .select('id, payment_date, month_covered, amount, reference, lines_total, lines_paid')
-    .order('payment_date', { ascending: false })
-  if (error) throw new Error(error.message)
-  return data ?? []
+  return fetchAllRows((from, to) =>
+    supabase
+      .from('referral_fee_payments')
+      .select('id, payment_date, month_covered, amount, reference, lines_total, lines_paid')
+      .order('payment_date', { ascending: false })
+      .order('id')
+      .range(from, to)
+  )
 }
 
 export interface PartnerSyncSummary {

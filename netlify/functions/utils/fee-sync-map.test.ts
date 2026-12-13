@@ -178,22 +178,39 @@ describe('mapLine', () => {
 })
 
 describe('referralStatusChanges', () => {
+  const record = (id: string, portalId: string | null, status: string, partner: string | null = ACCOUNT_18) => ({
+    Id: id,
+    Portal_Referral_Id__c: portalId,
+    Status__c: status,
+    Partner__c: partner,
+  })
+
   it('returns only portal referrals whose status changed', () => {
     const changes = referralStatusChanges(
       [
-        { Id: 'a02000000000001AAA', Portal_Referral_Id__c: 'r1', Status__c: 'Placed' },
-        { Id: 'a02000000000002AAA', Portal_Referral_Id__c: 'r2', Status__c: 'Received' },
-        { Id: 'a02000000000003AAA', Portal_Referral_Id__c: 'unknown', Status__c: 'Placed' },
-        { Id: 'a02000000000004AAA', Portal_Referral_Id__c: null, Status__c: 'Placed' },
+        record('a02000000000001AAA', 'r1', 'Placed'),
+        record('a02000000000002AAA', 'r2', 'Received'),
+        record('a02000000000003AAA', 'unknown', 'Placed'),
+        record('a02000000000004AAA', null, 'Placed'),
       ],
       [
-        { id: 'r1', status: 'Received' },
-        { id: 'r2', status: 'Received' },
+        { id: 'r1', status: 'Received', company_id: COMPANY },
+        { id: 'r2', status: 'Received', company_id: COMPANY },
       ]
     )
     expect(changes).toEqual([
       { id: 'r1', status: 'Placed', salesforce_referral_id: 'a02000000000001AAA' },
     ])
+  })
+
+  it("ignores a record whose partner isn't the referral's company", () => {
+    const accounts = new Map([[COMPANY, ACCOUNT_15]])
+    const local = [{ id: 'r1', status: 'Received', company_id: COMPANY }]
+    expect(
+      referralStatusChanges([record('a02000000000009AAA', 'r1', 'Placed', '001000000000002AAA')], local, accounts)
+    ).toEqual([])
+    // 15 and 18 character forms of the same account match.
+    expect(referralStatusChanges([record('a02000000000001AAA', 'r1', 'Placed')], local, accounts)).toHaveLength(1)
   })
 })
 

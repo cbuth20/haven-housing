@@ -133,7 +133,7 @@ export async function sendPartnerInvitation(
   fullName: string | null,
   role: PartnerRole,
   context: Pick<InviteContext, 'companyName' | 'invitedBy'>
-): Promise<'sent' | 'no_link' | 'email_failed'> {
+): Promise<'sent' | 'no_link' | 'email_off' | 'email_failed'> {
   const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
     type: 'magiclink',
     email,
@@ -150,8 +150,12 @@ export async function sendPartnerInvitation(
     setupLink
   )
   const result = await sendPartnerEmail(email, message)
-  return result.success ? 'sent' : 'email_failed'
+  if (result.success) return 'sent'
+  return result.notConfigured ? 'email_off' : 'email_failed'
 }
+
+/** Shown when this site has no email service set up. */
+export const EMAIL_OFF = "email isn't set up on this site"
 
 /**
  * Gives one person access to a partner company's portal.
@@ -195,6 +199,18 @@ export async function inviteToCompany(
         return { email, status: 'skipped', message: 'Already has portal access with another company' }
       }
 
+      // Anyone can register with an address they don't own. Until the owner
+      // confirms it, the account may not be theirs, so it is not given access.
+      const { data: authUser } = await supabaseAdmin.auth.admin.getUserById(existing.id)
+      if (!authUser.user?.email_confirmed_at) {
+        return {
+          email,
+          status: 'skipped',
+          message:
+            "Has an account but never confirmed the email address. Ask them to confirm it or reset their password, then invite again",
+        }
+      }
+
       const { error: memberError } = await supabaseAdmin
         .from('partner_members')
         .insert({ user_id: existing.id, company_id: companyId, role: input.role })
@@ -218,7 +234,9 @@ export async function inviteToCompany(
         status: 'added_existing',
         message: emailed.success
           ? 'Already had an account; they can sign in with their existing password'
-          : 'Already had an account and was added, but the email telling them failed to send',
+          : emailed.notConfigured
+            ? `Already had an account and was added, but ${EMAIL_OFF}, so they weren't told`
+            : 'Already had an account and was added, but the email telling them failed to send',
       }
     }
 
@@ -262,6 +280,14 @@ export async function inviteToCompany(
     if (sent === 'no_link') {
       await rollback()
       return { email, status: 'failed', message: 'Could not create the invitation link' }
+    }
+
+    if (sent === 'email_off') {
+      return {
+        email,
+        status: 'invited',
+        message: `Account created, but ${EMAIL_OFF}, so no invitation was sent`,
+      }
     }
 
     if (sent === 'email_failed') {

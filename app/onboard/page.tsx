@@ -32,7 +32,7 @@ export default function OnboardPage() {
   useEffect(() => {
     if (user && user.is_onboarded) {
       let canceled = false
-      getLandingPath(user.id, '/admin').then((path) => {
+      getLandingPath(user.id, '/').then((path) => {
         if (!canceled) router.push(path)
       })
       return () => {
@@ -109,7 +109,7 @@ export default function OnboardPage() {
       await refreshUser()
 
       // Haven staff go to the admin dashboard, partner users to the portal
-      router.push(await getLandingPath(session.user.id, '/admin'))
+      router.push(await getLandingPath(session.user.id, '/'))
     } catch (err: any) {
       console.error('Onboarding error:', err)
       setError(err.message || 'Something went wrong')

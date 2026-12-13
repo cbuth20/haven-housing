@@ -146,13 +146,17 @@ export function buildPartnerAccessAddedEmail(details: PartnerEmailDetails): Buil
   return { subject: `You now have access to the ${companyName} referral portal`, html, text }
 }
 
-/** Sends a built email. Without a Postmark key (local preview) nothing is sent. */
+/**
+ * Sends a built email. Without a Postmark key (a local preview, or a missing
+ * setting) nothing is sent, and the result says so rather than claiming
+ * success, so the person inviting isn't told an email went out.
+ */
 export async function sendPartnerEmail(
   to: string,
   email: BuiltEmail
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; notConfigured?: boolean; error?: string }> {
   const pmClient = getPostmarkClient()
-  if (!pmClient) return { success: true }
+  if (!pmClient) return { success: false, notConfigured: true, error: 'Email is not set up' }
 
   try {
     await pmClient.sendEmail({

@@ -6,6 +6,7 @@ import {
   getMembership,
   inviterName,
   sendPartnerInvitation,
+  EMAIL_OFF,
   type PartnerRole,
 } from './utils/partner-invite'
 import { errorResponse, json, preflight } from './utils/http'
@@ -60,6 +61,9 @@ const handler: Handler = requireAuth(async (event) => {
       invitedBy: await inviterName(event.userId, event.userRole),
     })
     if (sent === 'no_link') return json(500, { message: 'Could not create the invitation link' })
+    if (sent === 'email_off') {
+      return json(503, { message: `Nothing was sent: ${EMAIL_OFF}` })
+    }
     if (sent === 'email_failed') return json(502, { message: 'The invitation email failed to send' })
 
     return json(200, { message: `Invitation sent again to ${profile.email}` })

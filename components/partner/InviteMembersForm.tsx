@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { Button } from '@/components/common/Button'
 import { Select } from '@/components/common/Select'
 import { Textarea } from '@/components/common/Textarea'
-import { parseInviteList } from '@/lib/parse-invite-list'
+import { formatInvitee, parseInviteList } from '@/lib/parse-invite-list'
 import { inviteMembers } from '@/lib/partner-api'
 import type { PartnerInviteResult, PartnerRole } from '@/types/partner'
 
@@ -64,7 +64,7 @@ export function InviteMembersForm({ companyId, allowAdminRole = false, onInvited
     setText(
       parsed.people
         .filter((p) => failed.has(p.email))
-        .map((p) => (p.full_name ? `${p.full_name}, ${p.email}` : p.email))
+        .map(formatInvitee)
         .join('\n')
     )
 

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto'
 import { supabaseAdmin } from './supabase-client'
 import type { SalesforceClient } from './salesforce-client'
 import {
@@ -219,4 +220,24 @@ export async function loadMembersForContacts(userId?: string): Promise<MemberCon
       account_id: company.salesforce_account_id,
     }
   })
+}
+
+/**
+ * Runs `run` while holding the Contact lease, so no other run creates
+ * Contacts at the same time. Returns null without running when another run
+ * holds it. `seconds` should outlast `run`; the lease frees itself after that.
+ */
+export async function withContactLease<T>(seconds: number, run: () => Promise<T>): Promise<T | null> {
+  const holder = randomUUID()
+  const { data: claimed, error } = await supabaseAdmin.rpc('claim_partner_contact_lease', {
+    holder,
+    seconds: Math.ceil(seconds),
+  })
+  if (error) throw new Error(`Claiming the Contact lease: ${error.message}`)
+  if (!claimed) return null
+  try {
+    return await run()
+  } finally {
+    await supabaseAdmin.rpc('release_partner_contact_lease', { holder })
+  }
 }

@@ -104,7 +104,8 @@ export function TeamList({ members, currentUserId, canRemoveAdmins = false, onCh
                   </span>
                 </td>
                 <td className="px-4 py-3 text-gray-600">
-                  {m.is_onboarded ? 'Active' : 'Invitation sent'}
+                  {/* Not "sent": the email may have failed or email may be off. */}
+                  {m.is_onboarded ? 'Active' : 'Not set up yet'}
                 </td>
                 <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
                   {!m.is_onboarded && (

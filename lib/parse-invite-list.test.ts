@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { parseInviteList } from './parse-invite-list'
+import { formatInvitee, parseInviteList } from './parse-invite-list'
 
 describe('parseInviteList', () => {
   it('reads a bare email address', () => {
@@ -51,5 +51,47 @@ describe('parseInviteList', () => {
 
   it('returns nothing for empty input', () => {
     expect(parseInviteList('  \n ')).toEqual({ people: [], invalid: [], duplicates: [] })
+  })
+
+  it('invites everyone when several addresses share a line', () => {
+    expect(parseInviteList('a@x.com, b@x.com').people).toEqual([
+      { email: 'a@x.com', full_name: '' },
+      { email: 'b@x.com', full_name: '' },
+    ])
+    expect(parseInviteList('Ann, a@x.com, Bob Lee, b@x.com').people).toEqual([
+      { email: 'a@x.com', full_name: 'Ann' },
+      { email: 'b@x.com', full_name: 'Bob Lee' },
+    ])
+  })
+
+  it('reads an address list copied from Outlook', () => {
+    expect(parseInviteList('Ann Ames <a@x.com>; Bob <b@x.com>;').people).toEqual([
+      { email: 'a@x.com', full_name: 'Ann Ames' },
+      { email: 'b@x.com', full_name: 'Bob' },
+    ])
+    expect(parseInviteList('Ann <a@x.com>;').people).toEqual([{ email: 'a@x.com', full_name: 'Ann' }])
+  })
+
+  it('keeps commas inside quoted names and in the angle form', () => {
+    expect(parseInviteList('"Doe, Jane","jane@x.com"').people).toEqual([
+      { email: 'jane@x.com', full_name: 'Doe, Jane' },
+    ])
+    expect(parseInviteList('Doe, Jane <jane@x.com>').people).toEqual([
+      { email: 'jane@x.com', full_name: 'Doe, Jane' },
+    ])
+  })
+
+  it('skips a spreadsheet header row with separate name columns', () => {
+    const result = parseInviteList('First Name\tLast Name\tEmail\nJo\tLee\tjo@x.com')
+    expect(result.invalid).toEqual([])
+    expect(result.people).toEqual([{ email: 'jo@x.com', full_name: 'Jo Lee' }])
+  })
+
+  it('formats people so they parse back the same, for a retry', () => {
+    const people = [
+      { email: 'jane@x.com', full_name: 'Doe, Jane' },
+      { email: 'b@x.com', full_name: '' },
+    ]
+    expect(parseInviteList(people.map(formatInvitee).join('\n')).people).toEqual(people)
   })
 })

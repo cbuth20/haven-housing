@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { usePartnerMembership } from '@/hooks/usePartnerMembership'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { fetchReferrals } from '@/lib/partner-api'
@@ -36,7 +36,14 @@ const newReferralLink =
 
 function ReferralsContent() {
   const { isPartnerAdmin } = usePartnerMembership()
-  const justSubmitted = useSearchParams().get('submitted') === '1'
+  const router = useRouter()
+  const submittedParam = useSearchParams().get('submitted') === '1'
+  // Shown once: kept in state, and dropped from the address so a reload or a
+  // Back visit doesn't show it again.
+  const [justSubmitted] = useState(submittedParam)
+  useEffect(() => {
+    if (submittedParam) router.replace('/portal', { scroll: false })
+  }, [submittedParam, router])
   const [referrals, setReferrals] = useState<Referral[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
