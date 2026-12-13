@@ -222,7 +222,7 @@ function SyncNowButton({ onMessage }: { onMessage: (message: { ok: boolean; text
     setIsSyncing(true)
     try {
       const result = await runPartnerSync()
-      const summary = `${result.statusesUpdated} referral status updates, ${result.lines} referral fee lines, ${result.payments} payments.`
+      const summary = `${result.statusesUpdated} referral status updates, ${result.phonedInUpdated} phoned-in referral changes, ${result.contactsLinked} team members linked to Contacts, ${result.lines} referral fee lines, ${result.payments} payments.`
       onMessage(
         result.errors.length > 0
           ? { ok: false, text: `Sync finished with problems. ${result.errors.join(' ')}` }

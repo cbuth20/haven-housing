@@ -72,4 +72,14 @@ describe('buildReferralPayload', () => {
     expect(payload.Submitted_By_Email__c).toBeNull()
     expect(payload.Submitted_By_Name__c).toBeNull()
   })
+
+  it('sets Submitted By only when the submitter has a Contact', () => {
+    const submitter = { email: 'member@acme.com', full_name: 'Sam Member' }
+    expect(buildReferralPayload(referral, '001000000000001AAA', submitter, '003000000000001AAA'))
+      .toMatchObject({ Submitted_By__c: '003000000000001AAA' })
+    // Absent, not null: a null would clear a Contact Haven's team chose.
+    expect(buildReferralPayload(referral, '001000000000001AAA', submitter)).not.toHaveProperty(
+      'Submitted_By__c'
+    )
+  })
 })

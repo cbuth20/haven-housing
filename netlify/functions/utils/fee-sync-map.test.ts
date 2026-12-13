@@ -45,6 +45,7 @@ const line: SalesforceLineRecord = {
 const context: LineContext = {
   companies,
   referralCompany: new Map([[REFERRAL, COMPANY]]),
+  referralBySalesforceId: new Map(),
   paymentBySalesforceId: new Map([['a03000000000001AAA', 'p-1']]),
   syncedAt: NOW,
 }
@@ -147,6 +148,23 @@ describe('mapLine', () => {
     expect(row?.referral_id).toBeNull()
     expect(row?.insured_name).toBeNull()
     expect(row?.claim_number).toBeNull()
+  })
+
+  it('links a phoned-in referral copied here by its Salesforce id', () => {
+    const phoned = 'b0000000-0000-4000-8000-000000000099'
+    const row = mapLine(
+      {
+        ...line,
+        Referral__c: 'a05000000000009AAA',
+        Referral__r: { Portal_Referral_Id__c: null, Insured_Name__c: 'Pat Lee', Claim_Number__c: null },
+      },
+      {
+        ...context,
+        referralCompany: new Map([[phoned, COMPANY]]),
+        referralBySalesforceId: new Map([['a05000000000009', phoned]]),
+      }
+    )
+    expect(row?.referral_id).toBe(phoned)
   })
 
   it('does not link a referral that belongs to another company', () => {

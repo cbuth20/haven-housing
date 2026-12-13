@@ -30,6 +30,8 @@ export interface PartnerTeamMember {
 export interface Referral {
   id: string
   company_id: string
+  /** 'portal' when sent from here; 'phone' when Haven's team entered it in Salesforce. */
+  source: 'portal' | 'phone'
   submitted_by: string | null
   /** The submitter's name when they sent it. */
   submitted_by_name: string | null

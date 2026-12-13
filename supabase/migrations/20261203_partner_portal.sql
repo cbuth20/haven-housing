@@ -9,6 +9,9 @@
 --   * Salesforce is the system of record. A referral is saved here first and
 --     then pushed to Salesforce as a Referral record; Salesforce creates the
 --     Placement Request itself. The website never reads or writes Cases.
+--     Referrals Haven's team enters in Salesforce (phoned in) are copied
+--     here by the partner sync, and each member is linked to a Contact on
+--     the company's Salesforce Account.
 --   * Browser clients are read-only on these tables. Every write goes through
 --     a Netlify function using the service role, so company and role are
 --     always decided server-side.
@@ -44,6 +47,12 @@ CREATE TABLE partner_members (
   user_id UUID PRIMARY KEY REFERENCES user_profiles(id) ON DELETE CASCADE,
   company_id UUID NOT NULL REFERENCES partner_companies(id) ON DELETE CASCADE,
   role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('member', 'admin')),
+  -- The member's Contact on the company's Salesforce Account, found by email
+  -- or created by the partner sync. Haven's team picks this Contact as
+  -- Submitted By when the member phones a referral in.
+  -- The sync keeps the Contact's Partner_Portal_Role__c equal to `role`, and
+  -- relinks by email if the Contact is deleted, merged or moved.
+  salesforce_contact_id TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
@@ -52,8 +61,13 @@ CREATE INDEX partner_members_company_id_idx ON partner_members (company_id);
 CREATE TABLE referrals (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   company_id UUID NOT NULL REFERENCES partner_companies(id) ON DELETE RESTRICT,
+  -- 'portal' when submitted here. 'phone' when Haven's team entered it in
+  -- Salesforce (a Referral with no Portal_Referral_Id__c): the partner sync
+  -- copies those in and never pushes them back.
+  source TEXT NOT NULL DEFAULT 'portal' CHECK (source IN ('portal', 'phone')),
   -- Kept when the submitter's account is removed, so the company's history
-  -- and referral fee totals stay intact.
+  -- and referral fee totals stay intact. For a phoned-in referral, the member
+  -- whose Contact (or email) Haven's team chose as Submitted By, if any.
   submitted_by UUID REFERENCES user_profiles(id) ON DELETE SET NULL,
   -- The submitter's name when they sent it, so the company admin still sees
   -- who it was after that person leaves the team or their account is removed.
@@ -175,7 +189,7 @@ GRANT SELECT ON partner_companies, partner_members TO authenticated;
 -- Salesforce error text and is for server-side use only. Queries from the
 -- browser must name their columns; SELECT * is refused.
 GRANT SELECT (
-  id, company_id, submitted_by, submitted_by_name, claim_number, insured_first_name, insured_last_name,
+  id, company_id, source, submitted_by, submitted_by_name, claim_number, insured_first_name, insured_last_name,
   insured_phone, insured_email, loss_address, notes, status, salesforce_referral_id,
   salesforce_synced_at, created_at, updated_at
 ) ON referrals TO authenticated;

@@ -1,5 +1,6 @@
 import { supabaseAdmin } from './supabase-client'
 import { createPortalSalesforceClient, type SalesforceClient } from './salesforce-client'
+import { loadMembersForContacts, syncMemberContacts } from './member-contacts'
 import {
   buildReferralPayload,
   REFERRAL_EXTERNAL_ID_FIELD,
@@ -15,6 +16,37 @@ export type ReferralPushOutcome =
 
 /** Longest error text kept on the row. */
 const MAX_ERROR_LENGTH = 500
+
+/** Salesforce refused the Submitted By Contact (deleted, merged, or outside a lookup filter). */
+const CONTACT_REJECTED = /Submitted_By__c|ENTITY_IS_DELETED|INVALID_CROSS_REFERENCE_KEY|FIELD_FILTER_VALIDATION/
+
+/**
+ * The submitter's Contact on the company's account. Links one now if the
+ * sync hasn't yet. Null when there is none: the referral is still sent, with
+ * the submitter's name and email.
+ */
+async function submitterContact(
+  client: SalesforceClient,
+  userId: string,
+  companyId: string
+): Promise<string | null> {
+  const { data: member } = await supabaseAdmin
+    .from('partner_members')
+    .select('company_id, salesforce_contact_id')
+    .eq('user_id', userId)
+    .maybeSingle()
+  // Someone who has left the company, or moved to another, is not its submitter now.
+  if (!member || member.company_id !== companyId) return null
+  if (member.salesforce_contact_id) return member.salesforce_contact_id
+
+  try {
+    const result = await syncMemberContacts(client, await loadMembersForContacts(userId))
+    return result.contactIds.get(userId) ?? null
+  } catch (err) {
+    console.error('Referral push: could not link the submitter to a Contact', userId, err)
+    return null
+  }
+}
 
 async function recordError(referralId: string, reason: string) {
   await supabaseAdmin
@@ -40,7 +72,7 @@ export async function pushReferral(
     const { data: referral, error } = await supabaseAdmin
       .from('referrals')
       .select(
-        'id, claim_number, insured_first_name, insured_last_name, insured_phone, insured_email, loss_address, notes, created_at, submitted_by, partner_companies(salesforce_account_id)'
+        'id, source, company_id, claim_number, insured_first_name, insured_last_name, insured_phone, insured_email, loss_address, notes, created_at, submitted_by, partner_companies(salesforce_account_id)'
       )
       .eq('id', referralId)
       .maybeSingle()
@@ -48,6 +80,11 @@ export async function pushReferral(
     if (error || !referral) {
       console.error('Referral push: could not load referral', referralId, error)
       return { status: 'failed', reason: 'Referral not found' }
+    }
+
+    if (referral.source !== 'portal') {
+      // Entered in Salesforce and copied here; Salesforce already has it.
+      return { status: 'failed', reason: 'Phoned-in referrals are not sent to Salesforce' }
     }
 
     if (!client) {
@@ -74,12 +111,29 @@ export async function pushReferral(
       submitter = data
     }
 
-    const salesforceReferralId = await client.upsertByExternalId(
-      REFERRAL_OBJECT,
-      REFERRAL_EXTERNAL_ID_FIELD,
-      referral.id,
-      buildReferralPayload(referral as ReferralRow, company.salesforce_account_id, submitter)
-    )
+    const contactId = referral.submitted_by
+      ? await submitterContact(client, referral.submitted_by, referral.company_id)
+      : null
+
+    const accountId = company.salesforce_account_id
+    const send = (withContact: string | null) =>
+      client.upsertByExternalId(
+        REFERRAL_OBJECT,
+        REFERRAL_EXTERNAL_ID_FIELD,
+        referral.id,
+        buildReferralPayload(referral as ReferralRow, accountId, submitter, withContact)
+      )
+
+    let salesforceReferralId: string
+    try {
+      salesforceReferralId = await send(contactId)
+    } catch (err) {
+      // A stale Contact link must not hold up the referral: send it without
+      // one, and the next sync relinks the member.
+      if (!contactId || !(err instanceof Error) || !CONTACT_REJECTED.test(err.message)) throw err
+      console.error('Referral push: Submitted By refused, sending without it', referralId, err.message)
+      salesforceReferralId = await send(null)
+    }
 
     const { error: updateError } = await supabaseAdmin
       .from('referrals')

@@ -36,9 +36,12 @@ export interface ReferralSubmitter {
 export function buildReferralPayload(
   referral: ReferralRow,
   salesforceAccountId: string,
-  submitter: ReferralSubmitter | null
+  submitter: ReferralSubmitter | null,
+  submitterContactId: string | null = null
 ): Record<string, string | null> {
   return {
+    // Only when known: sending null would clear a Contact Haven's team chose.
+    ...(submitterContactId ? { Submitted_By__c: submitterContactId } : {}),
     // The company always comes from the signed-in user's membership, never from the form.
     Partner__c: salesforceAccountId,
     // The submitter's details come from their profile, not the form, so they are

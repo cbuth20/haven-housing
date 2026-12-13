@@ -61,8 +61,8 @@ function ReferralsContent() {
           <h1 className="text-xl font-heading font-bold text-navy">Referrals</h1>
           <p className="text-gray-600 mt-2">
             {isPartnerAdmin
-              ? 'Every referral your company has submitted.'
-              : 'The referrals you have submitted.'}
+              ? 'Every referral from your company, including ones phoned in to our team.'
+              : 'Your referrals, including ones you phoned in to our team.'}
           </p>
         </div>
         <Link href="/portal/referrals/new" className={newReferralLink}>
@@ -117,6 +117,11 @@ function ReferralsContent() {
                         {[r.insured_first_name, r.insured_last_name].filter(Boolean).join(' ') || (
                           <span className="font-normal text-gray-400">Name not given</span>
                         )}
+                        {r.source === 'phone' && (
+                          <span className="ml-2 inline-flex items-center px-2 py-0.5 rounded text-xs font-normal bg-gray-100 text-gray-600">
+                            Phoned in
+                          </span>
+                        )}
                       </td>
                       <td className="hidden md:table-cell px-4 py-3 text-gray-700">
                         {r.claim_number || <span className="text-gray-400">None</span>}
@@ -128,6 +133,9 @@ function ReferralsContent() {
                               {r.submitter_name}
                               {r.submitter_left && <span className="text-gray-400"> (former team member)</span>}
                             </>
+                          ) : r.source === 'phone' ? (
+                            // Haven's team chose no one on the team, or someone not on the portal.
+                            <span className="text-gray-400">Not named</span>
                           ) : (
                             <span className="text-gray-400">Former team member</span>
                           )}

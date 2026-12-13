@@ -5,6 +5,7 @@ import {
   REFERRAL_STATUS_QUERY,
   buildCompanyByAccount,
   linesQuery,
+  salesforceIdKey,
   mapLine,
   mapPayment,
   paymentsQuery,
@@ -17,6 +18,16 @@ import {
   type SalesforcePaymentRecord,
   type SalesforceReferralRecord,
 } from './fee-sync-map'
+import { loadMembersForContacts, syncMemberContacts } from './member-contacts'
+import {
+  phoneReferralChanges,
+  phoneReferralRow,
+  referralsQuery,
+  type MemberForMatch,
+  type PhoneReferralRow,
+  type SalesforcePartnerReferral,
+  type StoredPhoneReferral,
+} from './referral-sync-map'
 
 /** Most unsent referrals retried in one run, so a run cannot time out on them. */
 const RETRY_LIMIT = 20
@@ -34,6 +45,10 @@ export interface PartnerSyncResult {
   configured: boolean
   referralsResent: number
   statusesUpdated: number
+  /** Members newly linked to a Salesforce Contact. */
+  contactsLinked: number
+  /** Referrals Haven's team entered in Salesforce, added or changed here. */
+  phonedInUpdated: number
   payments: number
   lines: number
   removed: number
@@ -113,6 +128,71 @@ async function syncStatuses(client: SalesforceClient): Promise<number> {
   return changes.length
 }
 
+/**
+ * Copies in the referrals Haven's team entered in Salesforce for a linked
+ * partner (phoned in), and removes copies Salesforce no longer has for one.
+ * Each is shown to the company admin, and to the member Haven's team chose as
+ * Submitted By.
+ */
+async function syncPhonedIn(
+  client: SalesforceClient,
+  companies: CompanyByAccount,
+  accountIds: string[]
+): Promise<number> {
+  const records = await client.query<SalesforcePartnerReferral>(referralsQuery(accountIds))
+
+  const memberRows = await loadAll<{
+    user_id: string
+    company_id: string
+    salesforce_contact_id: string | null
+    user_profiles: unknown
+  }>('Loading members', (from, to) =>
+    supabaseAdmin
+      .from('partner_members')
+      .select('user_id, company_id, salesforce_contact_id, user_profiles(email, full_name)')
+      .order('user_id')
+      .range(from, to)
+  )
+  const members: MemberForMatch[] = memberRows.map(({ user_profiles, ...m }) => {
+    const profile = user_profiles as { email: string; full_name: string | null } | null
+    return { ...m, email: profile?.email ?? '', full_name: profile?.full_name ?? null }
+  })
+
+  const rows = records
+    .map((record) => phoneReferralRow(record, companies, members))
+    .filter((row): row is PhoneReferralRow => row !== null)
+
+  const stored = await loadAll<StoredPhoneReferral>('Loading phoned-in referrals', (from, to) =>
+    supabaseAdmin
+      .from('referrals')
+      .select(
+        'id, salesforce_referral_id, company_id, status, insured_first_name, insured_last_name, claim_number, submitted_by, submitted_by_name, created_at'
+      )
+      .eq('source', 'phone')
+      .in('company_id', [...new Set(companies.values())])
+      .order('id')
+      .range(from, to)
+  )
+
+  const { upserts, staleIds: stale } = phoneReferralChanges(rows, stored)
+  // Marked as sent so the portal never pushes them back to Salesforce.
+  const syncedAt = new Date().toISOString()
+  for (const batch of chunks(upserts)) {
+    const { error } = await supabaseAdmin
+      .from('referrals')
+      .upsert(
+        batch.map((row) => ({ ...row, salesforce_synced_at: syncedAt })),
+        { onConflict: 'salesforce_referral_id' }
+      )
+    check(error, 'Saving phoned-in referrals')
+  }
+  for (const ids of chunks(stale, DELETE_CHUNK)) {
+    const { error } = await supabaseAdmin.from('referrals').delete().in('id', ids)
+    check(error, 'Removing old phoned-in referrals')
+  }
+  return upserts.length + stale.length
+}
+
 async function removeStale(table: string, fetchedSalesforceIds: string[], companyIds: string[]) {
   // Only rows of companies that were part of this run: a company that has
   // been unlinked keeps its history rather than losing it.
@@ -164,14 +244,25 @@ async function syncFees(client: SalesforceClient, companies: CompanyByAccount, a
     loadAll<{ id: string; salesforce_id: string }>('Loading payments', (from, to) =>
       supabaseAdmin.from('referral_fee_payments').select('id, salesforce_id').order('id').range(from, to)
     ),
-    loadAll<{ id: string; company_id: string }>('Loading referrals', (from, to) =>
-      supabaseAdmin.from('referrals').select('id, company_id').order('id').range(from, to)
+    loadAll<{ id: string; company_id: string; salesforce_referral_id: string | null }>(
+      'Loading referrals',
+      (from, to) =>
+        supabaseAdmin
+          .from('referrals')
+          .select('id, company_id, salesforce_referral_id')
+          .order('id')
+          .range(from, to)
     ),
   ])
 
   const context = {
     companies,
     referralCompany: new Map(referrals.map((r) => [r.id, r.company_id])),
+    referralBySalesforceId: new Map(
+      referrals
+        .filter((r) => r.salesforce_referral_id)
+        .map((r) => [salesforceIdKey(r.salesforce_referral_id as string), r.id])
+    ),
     paymentBySalesforceId: new Map(storedPayments.map((p) => [p.salesforce_id, p.id])),
     syncedAt,
   }
@@ -203,8 +294,10 @@ async function syncFees(client: SalesforceClient, companies: CompanyByAccount, a
 }
 
 /**
- * One full pass: resend referrals that never reached Salesforce, then copy
- * referral statuses, referral fee lines and payments back from it.
+ * One full pass: resend referrals that never reached Salesforce, copy
+ * referral statuses back, link members to Contacts, copy in referrals
+ * Haven's team entered for a partner, then copy referral fee lines and
+ * payments.
  *
  * Never throws. Each step is independent, so one failing does not stop the
  * others; failures are listed in `errors`.
@@ -221,6 +314,8 @@ export async function runPartnerSync(budgetMs: number): Promise<PartnerSyncResul
     configured: false,
     referralsResent: 0,
     statusesUpdated: 0,
+    contactsLinked: 0,
+    phonedInUpdated: 0,
     payments: 0,
     lines: 0,
     removed: 0,
@@ -260,22 +355,42 @@ export async function runPartnerSync(budgetMs: number): Promise<PartnerSyncResul
     result.statusesUpdated = await syncStatuses(client)
   })
 
-  await step('referral fees', async () => {
-    const { data, error } = await supabaseAdmin
-      .from('partner_companies')
-      .select('id, salesforce_account_id')
-      .not('salesforce_account_id', 'is', null)
-    check(error, 'Loading companies')
+  // Loaded once for the steps that work per linked company.
+  let linked: { id: string; salesforce_account_id: string }[] | null = null
+  const linkedCompanies = async () => {
+    if (!linked) {
+      const { data, error } = await supabaseAdmin
+        .from('partner_companies')
+        .select('id, salesforce_account_id')
+        .not('salesforce_account_id', 'is', null)
+      check(error, 'Loading companies')
+      linked = (data ?? []) as { id: string; salesforce_account_id: string }[]
+    }
+    return {
+      companies: buildCompanyByAccount(linked),
+      accountIds: linked.map((c) => c.salesforce_account_id),
+    }
+  }
 
-    const linked = data ?? []
-    const companies = buildCompanyByAccount(linked)
+  // Before phoned-in referrals, so new links are used to match submitters.
+  await step('member contacts', async () => {
+    const contacts = await syncMemberContacts(client, await loadMembersForContacts())
+    result.contactsLinked = contacts.linked
+    // Not a failure of the run, but someone at Haven needs to act on each.
+    result.errors.push(...contacts.problems.map((p) => `member contacts: ${p}`))
+  })
+
+  await step('phoned-in referrals', async () => {
+    const { companies, accountIds } = await linkedCompanies()
+    if (companies.size === 0) return
+    result.phonedInUpdated = await syncPhonedIn(client, companies, accountIds)
+  })
+
+  await step('referral fees', async () => {
+    const { companies, accountIds } = await linkedCompanies()
     if (companies.size === 0) return
 
-    const fees = await syncFees(
-      client,
-      companies,
-      linked.map((c) => c.salesforce_account_id as string)
-    )
+    const fees = await syncFees(client, companies, accountIds)
     result.payments = fees.payments
     result.lines = fees.lines
     result.removed = fees.removed

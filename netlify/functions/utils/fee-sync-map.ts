@@ -177,6 +177,8 @@ export interface LineContext {
   companies: CompanyByAccount
   /** Company of each portal referral, keyed by the referral's portal id. */
   referralCompany: Map<string, string>
+  /** Portal referral id keyed by `salesforceIdKey` of its Salesforce Referral id. */
+  referralBySalesforceId: Map<string, string>
   /** Portal payment row id for each Salesforce Rebate Payment id. */
   paymentBySalesforceId: Map<string, string>
   syncedAt: string
@@ -187,12 +189,16 @@ export function mapLine(record: SalesforceLineRecord, context: LineContext): Fee
   const companyId = companyFor(record.Partner__c, context.companies)
   if (!companyId) return null
 
-  // Link to the portal referral only when it belongs to the same company.
-  const portalReferralId = record.Referral__r?.Portal_Referral_Id__c ?? null
+  // Link to the portal row only when it belongs to the same company: by the
+  // portal id for a referral sent from here, else by the Salesforce id for
+  // one phoned in and copied here.
+  const candidate =
+    record.Referral__r?.Portal_Referral_Id__c ??
+    (record.Referral__c
+      ? (context.referralBySalesforceId.get(salesforceIdKey(record.Referral__c)) ?? null)
+      : null)
   const referralId =
-    portalReferralId && context.referralCompany.get(portalReferralId) === companyId
-      ? portalReferralId
-      : null
+    candidate && context.referralCompany.get(candidate) === companyId ? candidate : null
 
   return {
     company_id: companyId,

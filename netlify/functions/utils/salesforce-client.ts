@@ -101,31 +101,33 @@ export class SalesforceClient {
     console.log('Salesforce authenticated, instance:', this.instanceUrl)
   }
 
-  private async request(path: string, method: string, body?: any): Promise<any> {
+  private async request(
+    path: string,
+    method: string,
+    body?: any,
+    extraHeaders: Record<string, string> = {}
+  ): Promise<any> {
     if (!this.accessToken || !this.instanceUrl) {
       await this.authenticate()
     }
 
-    const response = await this.fetchWithTimeout(`${this.instanceUrl}${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${this.accessToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    })
-
-    if (response.status === 401) {
-      // Token expired — re-authenticate and retry once
-      await this.authenticate()
-      const retry = await this.fetchWithTimeout(`${this.instanceUrl}${path}`, {
+    const send = () =>
+      this.fetchWithTimeout(`${this.instanceUrl}${path}`, {
         method,
         headers: {
           Authorization: `Bearer ${this.accessToken}`,
           'Content-Type': 'application/json',
+          ...extraHeaders,
         },
         body: body ? JSON.stringify(body) : undefined,
       })
+
+    const response = await send()
+
+    if (response.status === 401) {
+      // Token expired — re-authenticate and retry once
+      await this.authenticate()
+      const retry = await send()
       if (!retry.ok) {
         const errorBody = await retry.text()
         throw new Error(`Salesforce API error (retry): ${retry.status} ${errorBody}`)
@@ -209,6 +211,40 @@ export class SalesforceClient {
     )
 
     return result.id
+  }
+
+  /**
+   * Create a record and return its id.
+   *
+   * `allowDuplicates` sends the header that lets a save through a duplicate
+   * rule set to "Allow" with an alert. Without it, Salesforce rejects such a
+   * save from the API with DUPLICATES_DETECTED; the rule still reports it.
+   */
+  async createRecord(
+    objectName: string,
+    fields: Record<string, unknown>,
+    options: { allowDuplicates?: boolean } = {}
+  ): Promise<string> {
+    const result = await this.request(
+      `/services/data/v62.0/sobjects/${objectName}`,
+      'POST',
+      fields,
+      options.allowDuplicates ? { 'Sforce-Duplicate-Rule-Header': 'allowSave=true' } : {}
+    )
+    if (!result?.id) {
+      throw new Error(`Salesforce create of ${objectName} returned no record ID`)
+    }
+    return result.id
+  }
+
+  /** Update fields on one record by its id. */
+  async updateRecord(objectName: string, id: string, fields: Record<string, unknown>): Promise<void> {
+    await this.request(
+      `/services/data/v62.0/sobjects/${objectName}/${encodeURIComponent(id)}`,
+      'PATCH',
+      fields,
+      { 'Sforce-Duplicate-Rule-Header': 'allowSave=true' }
+    )
   }
 
   /**
