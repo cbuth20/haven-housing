@@ -22,11 +22,6 @@ export default function UsersPage() {
 
   const { fetchUsers, resendInvite, deleteUser } = useUsers()
 
-  // Load users on mount
-  useEffect(() => {
-    loadUsers()
-  }, [])
-
   const loadUsers = async () => {
     setIsLoading(true)
     setError(null)
@@ -40,6 +35,12 @@ export default function UsersPage() {
       setIsLoading(false)
     }
   }
+
+  // Load users on mount
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- async data load on mount; state updates come from the fetch
+    loadUsers()
+  }, [])
 
   const handleCreateNew = () => {
     setIsFormOpen(true)

@@ -74,7 +74,7 @@ export function InsuranceRelocationForm() {
           Thank You!
         </h3>
         <p className="text-green-800 mb-4">
-          We've received your insurance relocation request. Our team will contact you within 24 hours.
+          We&apos;ve received your insurance relocation request. Our team will contact you within 24 hours.
         </p>
         <Button variant="outline" onClick={() => setSubmitSuccess(false)}>
           Submit Another Request

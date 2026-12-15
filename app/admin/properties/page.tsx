@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
+import { useEffect, useLayoutEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { supabase } from '@/lib/supabase'
 import { Property, PropertyStatus, UnifiedSearchFilters } from '@/types/property'
 import { DataTable, Column } from '@/components/common/DataTable'
@@ -60,7 +60,11 @@ export default function PropertiesPage() {
   const { properties, totalCount, isLoading, searchProperties } = usePropertySearch({ includeAuth: true })
 
   const searchRef = useRef(searchProperties)
-  searchRef.current = searchProperties
+  // Keep the ref pointing at the latest searchProperties; a layout effect runs
+  // before any of the passive effects below that call it
+  useLayoutEffect(() => {
+    searchRef.current = searchProperties
+  })
 
   // Efficient count-only stats query (no row data fetched)
   const fetchStats = useCallback(async () => {
@@ -99,6 +103,7 @@ export default function PropertiesPage() {
 
   // Initial load
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- data load; the search hook sets its own loading state
     fetchStats()
     doSearch()
   }, [fetchStats, doSearch])

@@ -22,7 +22,7 @@ export default function CorporateRelocationPage() {
               Corporate Housing Solutions
             </h2>
             <p className="text-gray-700 mb-6">
-              Support your team's success with quality temporary housing. We provide turnkey solutions for relocating employees, from short-term assignments to extended projects.
+              Support your team&apos;s success with quality temporary housing. We provide turnkey solutions for relocating employees, from short-term assignments to extended projects.
             </p>
 
             <div className="space-y-4 mb-8">

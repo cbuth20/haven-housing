@@ -44,6 +44,7 @@ export default function OnboardPage() {
   // Pre-fill name if available
   useEffect(() => {
     if (user?.full_name) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- prefill from the profile once it loads asynchronously
       setFullName(user.full_name)
     }
   }, [user])
@@ -103,6 +104,17 @@ export default function OnboardPage() {
       if (!response.ok) {
         const data = await response.json().catch(() => ({}))
         throw new Error(data.message || 'Failed to complete setup')
+      }
+
+      // Setting the password signs the account out everywhere, this tab
+      // included, so sign in again with the new one.
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email: session.user.email!,
+        password,
+      })
+      if (signInError) {
+        router.push('/login')
+        return
       }
 
       // Refresh the user profile in the auth store

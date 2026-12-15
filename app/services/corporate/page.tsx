@@ -415,7 +415,7 @@ export default function CorporatePage() {
             Let&apos;s Talk About Your Next Move
           </h2>
           <p className="text-lg mb-6 text-white/90">
-            Whether you need housing for one employee or an entire team, we're
+            Whether you need housing for one employee or an entire team, we&apos;re
             ready to build a solution that works for your program.
           </p>
           <Link href="/contact">

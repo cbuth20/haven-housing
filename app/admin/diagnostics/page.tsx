@@ -16,10 +16,6 @@ export default function DiagnosticsPage() {
   const [results, setResults] = useState<DiagnosticResult[]>([])
   const [isRunning, setIsRunning] = useState(true)
 
-  useEffect(() => {
-    runDiagnostics()
-  }, [])
-
   const runDiagnostics = async () => {
     const diagnostics: DiagnosticResult[] = []
 
@@ -173,6 +169,11 @@ export default function DiagnosticsPage() {
     setIsRunning(false)
   }
 
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- async data load on mount; state updates come from the fetch
+    runDiagnostics()
+  }, [])
+
   return (
     <div className="space-y-6">
       <div>
@@ -249,7 +250,7 @@ export default function DiagnosticsPage() {
               <code className="bg-blue-100 px-1 rounded">.env.local</code> file
             </li>
             <li>
-              • Make sure you've run the database migrations in Supabase SQL Editor
+              • Make sure you&apos;ve run the database migrations in Supabase SQL Editor
             </li>
             <li>
               • Verify your Supabase project is active and not paused

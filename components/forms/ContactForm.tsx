@@ -62,7 +62,7 @@ export function ContactForm() {
           Message Sent!
         </h3>
         <p className="text-green-800 mb-4">
-          Thank you for contacting us. We'll get back to you within 24 hours.
+          Thank you for contacting us. We&apos;ll get back to you within 24 hours.
         </p>
         <Button variant="outline" onClick={() => setSubmitSuccess(false)}>
           Send Another Message
@@ -72,6 +72,7 @@ export function ContactForm() {
   }
 
   return (
+    // eslint-disable-next-line react-hooks/refs -- false positive: handleSubmit only wraps onSubmit; the honeypot ref is read at submit time
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
       <Honeypot ref={honeypotRef} />
       {submitError && (

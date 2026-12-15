@@ -82,6 +82,7 @@ export function ReviewStep({ headers, rows, mapping, photoArchive, onBack, onImp
         expanded: false,
       }
     })
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- seed rows before the async server validation that follows
     setRowStates(transformed)
 
     const validRows = transformed.filter((r) => r.clientValidation.valid).map((r) => r.data)

@@ -26,10 +26,6 @@ export default function AdminDashboard() {
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
-  useEffect(() => {
-    fetchDashboardStats()
-  }, [])
-
   const fetchDashboardStats = async () => {
     try {
       // Fetch all stats in parallel
@@ -72,6 +68,11 @@ export default function AdminDashboard() {
       setIsLoading(false)
     }
   }
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- async data load on mount; state updates come from the fetch
+    fetchDashboardStats()
+  }, [])
 
   if (isLoading) {
     return (
@@ -126,7 +127,7 @@ export default function AdminDashboard() {
       <div>
         <h1 className="text-xl font-heading font-bold text-navy">Dashboard</h1>
         <p className="text-gray-600 mt-2">
-          Welcome back! Here's an overview of your property management system.
+          Welcome back! Here&apos;s an overview of your property management system.
         </p>
       </div>
 

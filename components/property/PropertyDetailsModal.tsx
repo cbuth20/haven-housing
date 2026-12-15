@@ -46,6 +46,7 @@ export function PropertyDetailsModal({
   // Resolve the live origin client-side (avoids hydration mismatch). When the
   // dashboard is served from the production domain, this is the live site URL.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read window.location after mount to avoid a hydration mismatch
     if (typeof window !== 'undefined') setOrigin(window.location.origin)
   }, [])
 

@@ -44,6 +44,7 @@ function LoginContent() {
   useEffect(() => {
     const urlError = searchParams.get('error')
     if (urlError === 'invalid_link') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- sync the magic-link error from the URL
       setError('Your sign-in link is invalid or expired. Please request a new one.')
     }
   }, [searchParams])

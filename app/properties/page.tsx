@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo, useCallback, useRef, Suspense } from 'react'
+import { useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { SearchFilters } from '@/components/property/PropertyFilters'
 import { PlacesAutocompleteDropdown, PlaceSuggestion } from '@/components/property/PlacesAutocompleteDropdown'
@@ -45,7 +45,11 @@ function PropertiesPageInner() {
 
   // Stable ref for searchProperties so the mount effect doesn't go stale
   const searchRef = useRef(searchProperties)
-  searchRef.current = searchProperties
+  // Keep the ref pointing at the latest searchProperties; a layout effect runs
+  // before any of the passive effects below that call it
+  useLayoutEffect(() => {
+    searchRef.current = searchProperties
+  })
 
   // Initial load: check URL params first, then geolocation or SD fallback
   useEffect(() => {

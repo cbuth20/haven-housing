@@ -11,7 +11,7 @@ export default function PropertyNotFound() {
           Property Not Found
         </h1>
         <p className="text-gray-600 mb-8 max-w-md mx-auto">
-          The property you're looking for doesn't exist or is no longer available.
+          The property you&apos;re looking for doesn&apos;t exist or is no longer available.
         </p>
         <div className="flex gap-4 justify-center">
           <Link href="/properties">

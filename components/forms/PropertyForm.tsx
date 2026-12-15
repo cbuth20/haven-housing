@@ -360,6 +360,7 @@ export function PropertyForm(props: PropertyFormProps) {
   }
 
   return (
+    // eslint-disable-next-line react-hooks/refs -- false positive: handleSubmit only wraps onSubmit; the honeypot ref is read at submit time
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
       <Honeypot ref={honeypotRef} />
       {submitError && (
