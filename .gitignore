@@ -35,3 +35,8 @@ next-env.d.ts
 
 # netlify
 .netlify
+
+# Playwright
+/test-results/
+/playwright-report/
+/e2e/.outbox/

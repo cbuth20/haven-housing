@@ -1,4 +1,5 @@
 import * as postmark from 'postmark'
+import { outboxSender, type EmailSender } from './email-outbox'
 
 // Per-form-type recipient mappings
 const FORM_RECIPIENTS: Record<string, string[]> = {
@@ -35,7 +36,9 @@ const FORM_BADGES: Record<string, string> = {
 
 let client: postmark.ServerClient | null = null
 
-function getPostmarkClient(): postmark.ServerClient | null {
+function getPostmarkClient(): EmailSender | null {
+  const outbox = outboxSender()
+  if (outbox) return outbox
   if (!process.env.POSTMARK_API_KEY) {
     console.warn('POSTMARK_API_KEY is not configured — skipping email notification')
     return null

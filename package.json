@@ -9,6 +9,8 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test:e2e": "playwright test",
     "seed": "tsx scripts/seed-properties.ts",
     "migrate:validate": "tsx scripts/migrate-wix/migrate.ts --mode validate",
     "migrate:test": "tsx scripts/migrate-wix/migrate.ts --mode test",
@@ -61,6 +63,7 @@
   "devDependencies": {
     "@netlify/functions": "^5.1.2",
     "@netlify/plugin-nextjs": "^5.15.8",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/forms": "^0.5.11",
     "@tailwindcss/postcss": "^4.1.18",
     "@tailwindcss/typography": "^0.5.19",

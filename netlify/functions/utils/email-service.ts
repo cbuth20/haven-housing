@@ -1,8 +1,11 @@
 import * as postmark from 'postmark'
+import { outboxSender, type EmailSender } from './email-outbox'
 
 let client: postmark.ServerClient | null = null
 
-export function getPostmarkClient(): postmark.ServerClient | null {
+export function getPostmarkClient(): EmailSender | null {
+  const outbox = outboxSender()
+  if (outbox) return outbox
   if (!process.env.POSTMARK_API_KEY) {
     console.warn('POSTMARK_API_KEY is not configured — skipping email')
     return null
