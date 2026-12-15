@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildPartnerAccessAddedEmail, buildPartnerInvitationEmail } from './partner-emails'
+import { buildPartnerInvitationEmail, buildPartnerJoinEmail } from './partner-emails'
 
 const LINK = 'https://example.test/auth/callback?token_hash=abc&type=magiclink'
 
@@ -61,13 +61,15 @@ describe('buildPartnerInvitationEmail', () => {
   })
 })
 
-describe('buildPartnerAccessAddedEmail', () => {
-  it('tells an existing account to sign in with its current password', () => {
-    const email = buildPartnerAccessAddedEmail(details)
-    expect(email.subject).toBe('You now have access to the Acme Restoration referral portal')
-    expect(email.text).toContain('Avery Admin added you to Acme Restoration')
-    expect(email.text).toContain('Sign in with jane@acme.test and the password you already use')
-    expect(email.text).toContain('/login')
+describe('buildPartnerJoinEmail', () => {
+  it('sends an existing account to the join link', () => {
+    const email = buildPartnerJoinEmail(details, 'https://example.test/join?token=abc&x=1')
+    expect(email.subject).toBe("You're invited to the Acme Restoration referral portal")
+    expect(email.text).toContain('Avery Admin invited you to join Acme Restoration')
+    expect(email.text).toContain('You already have an account with jane@acme.test')
+    expect(email.text).toContain('Join: https://example.test/join?token=abc&x=1')
+    expect(email.text).toContain('expires in 7 days')
+    expect(email.html).toContain('token=abc&amp;x=1')
     expect(email.text.toLowerCase()).not.toContain('rebate')
   })
 })

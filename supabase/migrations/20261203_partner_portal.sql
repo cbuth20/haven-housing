@@ -111,13 +111,26 @@ CREATE TRIGGER update_referrals_updated_at BEFORE UPDATE ON referrals
 -- into that table's own policies.
 -- ---------------------------------------------------------------------------
 
+-- True when the caller's session still exists. Signing someone out everywhere
+-- deletes their sessions, but an access token already handed out stays valid
+-- until it expires (an hour). The partner checks below also require a live
+-- session, so accepting an invitation (which signs the account out
+-- everywhere else) cuts off any other holder of the account at once.
+CREATE OR REPLACE FUNCTION current_session_is_live()
+RETURNS BOOLEAN AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM auth.sessions s
+    WHERE s.id = nullif(auth.jwt() ->> 'session_id', '')::uuid
+  )
+$$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '';
+
 -- The caller's company, or NULL when they have none or it is deactivated.
 CREATE OR REPLACE FUNCTION current_partner_company_id()
 RETURNS UUID AS $$
   SELECT m.company_id
   FROM partner_members m
   JOIN partner_companies c ON c.id = m.company_id
-  WHERE m.user_id = auth.uid() AND c.is_active
+  WHERE m.user_id = auth.uid() AND c.is_active AND current_session_is_live()
 $$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
 
 -- True when the caller is an admin of an active partner company.
@@ -128,6 +141,7 @@ RETURNS BOOLEAN AS $$
     FROM partner_members m
     JOIN partner_companies c ON c.id = m.company_id
     WHERE m.user_id = auth.uid() AND m.role = 'admin' AND c.is_active
+      AND current_session_is_live()
   )
 $$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
 
@@ -146,6 +160,7 @@ RETURNS BOOLEAN AS $$
       AND me.role = 'admin'
       AND c.is_active
       AND them.user_id = profile_id
+      AND current_session_is_live()
   )
 $$ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public;
 
@@ -380,3 +395,47 @@ REVOKE EXECUTE ON FUNCTION claim_partner_contact_lease(UUID, INTEGER) FROM PUBLI
 REVOKE EXECUTE ON FUNCTION release_partner_contact_lease(UUID) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION claim_partner_contact_lease(UUID, INTEGER) TO service_role;
 GRANT EXECUTE ON FUNCTION release_partner_contact_lease(UUID) TO service_role;
+
+-- ---------------------------------------------------------------------------
+-- Invitations to existing accounts
+--
+-- Anyone can register on the website with an address they don't own, so an
+-- existing account is not trusted to belong to the address's owner. When Haven
+-- staff invite one, the owner gets an emailed link instead, and joins only by
+-- following it and choosing a password; that signs the account out
+-- everywhere else, so someone who registered the address loses it.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE partner_invites (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  -- One waiting invitation per person; inviting again replaces it.
+  user_id UUID NOT NULL UNIQUE REFERENCES user_profiles(id) ON DELETE CASCADE,
+  company_id UUID NOT NULL REFERENCES partner_companies(id) ON DELETE CASCADE,
+  role TEXT NOT NULL CHECK (role IN ('member', 'admin')),
+  -- SHA-256 of the secret in the emailed link; the secret itself is not kept.
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX partner_invites_company_id_idx ON partner_invites (company_id);
+
+ALTER TABLE partner_invites ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON partner_invites FROM anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON partner_invites TO service_role;
+-- Haven staff see who is waiting to accept; never the token hash.
+GRANT SELECT (id, user_id, company_id, role, expires_at, created_at) ON partner_invites TO authenticated;
+
+CREATE POLICY "Haven admins can view partner invites"
+  ON partner_invites FOR SELECT
+  USING (is_admin());
+
+-- Signs an account out on every device. Server code calls it when someone
+-- accepts an invitation.
+CREATE OR REPLACE FUNCTION revoke_user_sessions(target UUID)
+RETURNS VOID AS $$
+  DELETE FROM auth.sessions WHERE user_id = target
+$$ LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = '';
+
+REVOKE EXECUTE ON FUNCTION revoke_user_sessions(UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION revoke_user_sessions(UUID) TO service_role;

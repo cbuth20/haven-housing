@@ -8,7 +8,14 @@ import { Modal } from '@/components/common/Modal'
 import { InviteMembersForm } from '@/components/partner/InviteMembersForm'
 import { TeamList } from '@/components/partner/TeamList'
 import { useTeam } from '@/hooks/useTeam'
-import { createCompany, fetchCompanies, runPartnerSync, updateCompany } from '@/lib/partner-api'
+import {
+  createCompany,
+  fetchCompanies,
+  fetchPendingInvites,
+  runPartnerSync,
+  updateCompany,
+  type PendingPartnerInvite,
+} from '@/lib/partner-api'
 import type { PartnerCompany } from '@/types/partner'
 
 function CreateCompanyForm({
@@ -139,6 +146,68 @@ function SalesforceLinkForm({
   )
 }
 
+/**
+ * Existing accounts that were emailed a link to join and haven't followed it.
+ * Reloads whenever the team does, so a new invite shows up here.
+ */
+function WaitingToJoin({ companyId, reloadOn }: { companyId: string; reloadOn: unknown }) {
+  const [invites, setInvites] = useState<(PendingPartnerInvite & { expired: boolean })[]>([])
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let canceled = false
+    fetchPendingInvites(companyId)
+      .then((data) => {
+        if (canceled) return
+        const now = Date.now()
+        setInvites(data.map((invite) => ({ ...invite, expired: new Date(invite.expires_at).getTime() <= now })))
+        setError(null)
+      })
+      .catch((err) => {
+        if (!canceled) setError(err instanceof Error ? err.message : 'Failed to load invitations')
+      })
+    return () => {
+      canceled = true
+    }
+  }, [companyId, reloadOn])
+
+  if (error) return <p className="text-sm text-red-700">{error}</p>
+  if (invites.length === 0) return null
+
+  return (
+    <section aria-labelledby="panel-waiting-heading">
+      <h4 id="panel-waiting-heading" className="text-sm font-heading font-bold text-navy mb-1">
+        Waiting to join
+      </h4>
+      <p className="text-sm text-gray-600 mb-3">
+        These people already had an account, so they were emailed a link to join. To send a new link, invite them
+        again.
+      </p>
+      <ul className="divide-y divide-gray-200 border border-gray-200 rounded-lg">
+        {invites.map((invite) => {
+          const { expired } = invite
+          return (
+            <li key={invite.user_id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-sm">
+              <div>
+                <p className="font-medium text-gray-900">{invite.full_name || invite.email}</p>
+                {invite.full_name && <p className="text-gray-600">{invite.email}</p>}
+              </div>
+              <p className={expired ? 'text-red-700' : 'text-gray-600'}>
+                {invite.role === 'admin' ? 'Admin' : 'Member'} ·{' '}
+                {expired
+                  ? 'Link expired'
+                  : `Link sent ${new Date(invite.sent_at).toLocaleDateString()}, expires ${new Date(
+                      invite.expires_at
+                    ).toLocaleDateString()}`}
+              </p>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
 function CompanyPanel({
   company,
   onCompanyChanged,
@@ -210,6 +279,8 @@ function CompanyPanel({
           )
         )}
       </section>
+
+      <WaitingToJoin companyId={company.id} reloadOn={members} />
     </div>
   )
 }

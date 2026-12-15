@@ -19,14 +19,14 @@ interface InviteMembersFormProps {
 
 const STATUS_LABEL: Record<PartnerInviteResult['status'], string> = {
   invited: 'Invited',
-  added_existing: 'Added',
+  link_sent: 'Link sent',
   skipped: 'Skipped',
   failed: 'Failed',
 }
 
 const STATUS_STYLE: Record<PartnerInviteResult['status'], string> = {
   invited: 'bg-green-100 text-green-800',
-  added_existing: 'bg-green-100 text-green-800',
+  link_sent: 'bg-blue-100 text-blue-800',
   skipped: 'bg-gray-100 text-gray-700',
   failed: 'bg-red-100 text-red-800',
 }
@@ -71,8 +71,8 @@ export function InviteMembersForm({ companyId, allowAdminRole = false, onInvited
     onInvited?.()
   }
 
-  const succeeded = results?.filter((r) => r.status === 'invited' || r.status === 'added_existing').length ?? 0
-  // An invited person with a message means the account exists but the email did not send.
+  const succeeded = results?.filter((r) => r.status === 'invited' || r.status === 'link_sent').length ?? 0
+  // An invited person with a message means the email did not send; a link sent is worth explaining.
   const needAttention = results?.filter((r) => r.status !== 'invited' || !!r.message) ?? []
 
   return (

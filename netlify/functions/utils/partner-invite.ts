@@ -1,9 +1,10 @@
-import { randomUUID } from 'crypto'
+import { createHash, randomBytes, randomUUID } from 'crypto'
 import { supabaseAdmin } from './supabase-client'
 import { getAppUrl } from './email-service'
 import {
-  buildPartnerAccessAddedEmail,
   buildPartnerInvitationEmail,
+  buildPartnerJoinEmail,
+  JOIN_LINK_DAYS,
   sendPartnerEmail,
 } from './partner-emails'
 
@@ -19,11 +20,12 @@ export interface PartnerInviteResult {
   email: string
   /**
    * invited        - new account created and invitation emailed
-   * added_existing - the person already had an account; it now has portal access
+   * link_sent      - the person already had an account; they were emailed a
+   *                  link and join once they follow it
    * skipped        - nothing changed (see message)
    * failed         - an error occurred; nothing was left half-created
    */
-  status: 'invited' | 'added_existing' | 'skipped' | 'failed'
+  status: 'invited' | 'link_sent' | 'skipped' | 'failed'
   message?: string
 }
 
@@ -157,12 +159,75 @@ export async function sendPartnerInvitation(
 /** Shown when this site has no email service set up. */
 export const EMAIL_OFF = "email isn't set up on this site"
 
+/** SHA-256 of a join link's secret, as stored in partner_invites. */
+export function hashJoinToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex')
+}
+
+/**
+ * Invites an existing account by emailing it a join link. Anyone can register
+ * on the website with an address they don't own, so the account is not given
+ * access now: whoever follows the link proves they read that inbox, chooses
+ * the password, and every other session is signed out (partner-invite-accept).
+ * Inviting again replaces the waiting invitation with a fresh link.
+ */
+async function sendJoinLink(
+  email: string,
+  account: { id: string; full_name: string | null },
+  role: PartnerRole,
+  companyId: string,
+  context: InviteContext
+): Promise<PartnerInviteResult> {
+  const token = randomBytes(32).toString('base64url')
+  const expiresAt = new Date(Date.now() + JOIN_LINK_DAYS * 24 * 60 * 60 * 1000)
+
+  const { error } = await supabaseAdmin.from('partner_invites').upsert(
+    {
+      user_id: account.id,
+      company_id: companyId,
+      role,
+      token_hash: hashJoinToken(token),
+      expires_at: expiresAt.toISOString(),
+      created_at: new Date().toISOString(),
+    },
+    { onConflict: 'user_id' }
+  )
+  if (error) {
+    console.error('Failed to save partner invite:', error)
+    return { email, status: 'failed', message: 'Could not create the invitation' }
+  }
+
+  const joinLink = `${getAppUrl()}/join?token=${token}`
+  const message = buildPartnerJoinEmail(
+    { to: email, fullName: account.full_name, role, companyName: context.companyName, invitedBy: context.invitedBy },
+    joinLink
+  )
+  const sent = await sendPartnerEmail(email, message)
+  if (sent.success) {
+    return {
+      email,
+      status: 'link_sent',
+      message: `Already has an account, so we emailed a link to join. They're added once they follow it (within ${JOIN_LINK_DAYS} days)`,
+    }
+  }
+
+  // Nobody can follow a link that never went out.
+  await supabaseAdmin.from('partner_invites').delete().eq('user_id', account.id)
+  return {
+    email,
+    status: 'failed',
+    message: sent.notConfigured
+      ? `Already has an account, but ${EMAIL_OFF}, so the link to join couldn't be sent`
+      : 'Already has an account, but the email with the link to join failed to send',
+  }
+}
+
 /**
  * Gives one person access to a partner company's portal.
  *
  * New email addresses get an account plus an emailed link to set it up.
- * Existing accounts are attached only when Haven staff send the invitation;
- * they are told by email that they can sign in with their current password.
+ * Existing accounts can be invited only by Haven staff, and join only by
+ * following an emailed link (see sendJoinLink).
  */
 export async function inviteToCompany(
   companyId: string,
@@ -199,45 +264,7 @@ export async function inviteToCompany(
         return { email, status: 'skipped', message: 'Already has portal access with another company' }
       }
 
-      // Anyone can register with an address they don't own. Until the owner
-      // confirms it, the account may not be theirs, so it is not given access.
-      const { data: authUser } = await supabaseAdmin.auth.admin.getUserById(existing.id)
-      if (!authUser.user?.email_confirmed_at) {
-        return {
-          email,
-          status: 'skipped',
-          message:
-            "Has an account but never confirmed the email address. Ask them to confirm it or reset their password, then invite again",
-        }
-      }
-
-      const { error: memberError } = await supabaseAdmin
-        .from('partner_members')
-        .insert({ user_id: existing.id, company_id: companyId, role: input.role })
-
-      if (memberError) {
-        console.error('Failed to add existing user to company:', memberError)
-        return { email, status: 'failed', message: 'Could not add this person' }
-      }
-
-      const notice = buildPartnerAccessAddedEmail({
-        to: email,
-        fullName: existing.full_name,
-        role: input.role,
-        companyName: context.companyName,
-        invitedBy: context.invitedBy,
-      })
-      const emailed = await sendPartnerEmail(email, notice)
-
-      return {
-        email,
-        status: 'added_existing',
-        message: emailed.success
-          ? 'Already had an account; they can sign in with their existing password'
-          : emailed.notConfigured
-            ? `Already had an account and was added, but ${EMAIL_OFF}, so they weren't told`
-            : 'Already had an account and was added, but the email telling them failed to send',
-      }
+      return await sendJoinLink(email, existing, input.role, companyId, context)
     }
 
     // New person: create the account with a throwaway password. They set their

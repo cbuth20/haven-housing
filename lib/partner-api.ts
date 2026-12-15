@@ -59,6 +59,39 @@ export async function fetchCompanies(): Promise<PartnerCompany[]> {
   return data ?? []
 }
 
+/** An existing account invited by Haven staff that hasn't followed its emailed link yet. */
+export interface PendingPartnerInvite {
+  user_id: string
+  email: string
+  full_name: string | null
+  role: PartnerRole
+  sent_at: string
+  expires_at: string
+}
+
+/** Haven staff only: people invited to a company who haven't joined yet. */
+export async function fetchPendingInvites(companyId: string): Promise<PendingPartnerInvite[]> {
+  const { data, error } = await supabase
+    .from('partner_invites')
+    .select('user_id, role, created_at, expires_at, user_profiles(email, full_name)')
+    .eq('company_id', companyId)
+    .order('created_at')
+
+  if (error) throw new Error(error.message)
+
+  return (data ?? []).map((row) => {
+    const profile = row.user_profiles as unknown as { email: string; full_name: string | null } | null
+    return {
+      user_id: row.user_id,
+      email: profile?.email ?? '',
+      full_name: profile?.full_name ?? null,
+      role: row.role as PartnerRole,
+      sent_at: row.created_at,
+      expires_at: row.expires_at,
+    }
+  })
+}
+
 export async function fetchTeam(companyId: string): Promise<PartnerTeamMember[]> {
   const { data, error } = await supabase
     .from('partner_members')

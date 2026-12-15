@@ -5,12 +5,13 @@ Tick each one off as it is done.
 
 ## Supabase (production project)
 
-- [ ] **Authentication → Sign In / Providers → Email → "Confirm email" is on.**
-  With it off, anyone can register on the website with someone else's
-  address and the account counts as confirmed. If Haven staff later invite
-  that address to a partner company, the impostor's account is added to the
-  company and can sign in to it. If it has to stay off, build an
-  accept-by-emailed-link step for existing accounts before launch.
+- [x] **"Confirm email" setting checked (2026-12-15): it is off in production.**
+  So anyone can register on the website with an address they don't own.
+  The portal no longer trusts existing accounts: when staff invite one, the
+  address is emailed a link to join, and following it sets a new password and
+  signs the account out everywhere else. Turning "Confirm email" on is still
+  worthwhile for the public site, but needs custom SMTP set up first
+  (Authentication → Emails → SMTP Settings), or sign-up emails stall.
 - [ ] **Authentication → "Secure password change" is on**, so a signed-in
   session alone can't change the password without the current one.
 - [ ] Apply `supabase/migrations/20261203_partner_portal.sql` in one
@@ -23,7 +24,8 @@ Tick each one off as it is done.
   `SALESFORCE_PORTAL_CLIENT_SECRET` point at the **production** Salesforce
   org and its portal integration login (not the sandbox).
 - [ ] `POSTMARK_API_KEY` and `POSTMARK_FROM_EMAIL` are set. Without them,
-  invitations and password resets are not emailed (the portal says so).
+  invitations, join links and password resets are not emailed (the portal
+  says so; inviting an existing account fails outright).
 - [ ] `TURNSTILE_SECRET_KEY` is set, so the password reset form can't be
   used to send reset emails to arbitrary addresses.
 - [ ] The scheduled function `partner-sync-scheduled` (hourly) shows as

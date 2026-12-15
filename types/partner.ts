@@ -69,7 +69,7 @@ export interface PartnerInvitee {
 
 export interface PartnerInviteResult {
   email: string
-  status: 'invited' | 'added_existing' | 'skipped' | 'failed'
+  status: 'invited' | 'link_sent' | 'skipped' | 'failed'
   message?: string
 }
 

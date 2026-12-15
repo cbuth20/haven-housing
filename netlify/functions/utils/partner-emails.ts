@@ -118,32 +118,39 @@ export function buildPartnerInvitationEmail(
   return { subject, html, text }
 }
 
-/** An existing account that was just given access: no setup, just sign in. */
-export function buildPartnerAccessAddedEmail(details: PartnerEmailDetails): BuiltEmail {
+/** Days an invitation for an existing account stays open. */
+export const JOIN_LINK_DAYS = 7
+
+/**
+ * An existing website account invited to a company. They join by following
+ * the link and choosing a password, which proves the inbox is theirs.
+ */
+export function buildPartnerJoinEmail(details: PartnerEmailDetails, joinLink: string): BuiltEmail {
   const { fullName, companyName, role, invitedBy, to } = details
   const hello = greeting(fullName)
-  const loginUrl = `${getAppUrl()}/login`
 
-  const intro = opening('added you to', invitedBy, companyName)
+  const intro = opening('invited you to join', invitedBy, companyName)
   const canDo = whatYouCanDo(role, companyName)
-  const signIn = `Sign in with ${to} and the password you already use on the Haven Housing Solutions website.`
-  const forgot = `If you don't remember your password, choose "Forgot your password?" on the sign-in page or go to ${getAppUrl()}/forgot-password.`
+  const how = `You already have an account with ${to}. To join, follow the button and choose a password. You can keep your current one by typing it again.`
+  const expiry = `The button expires in ${JOIN_LINK_DAYS} days. If it no longer works, ask Haven Housing Solutions to invite you again.`
+  const ignore = "If you weren't expecting this, you can ignore this email."
 
   const html = emailLayout(`
       <p style="${P}">${hello.html}</p>
       <p style="${P}">${escapeHtml(intro)}</p>
       <p style="${P}">${escapeHtml(canDo)}</p>
-      <p style="${P}">${escapeHtml(signIn)}</p>
-      ${button(loginUrl, 'Sign in')}
-      <p style="${SMALL}">${escapeHtml(forgot)}</p>
+      <p style="${P}">${escapeHtml(how)}</p>
+      ${button(joinLink, `Join ${escapeHtml(companyName)}`)}
+      <p style="${SMALL}">${escapeHtml(expiry)}</p>
+      <p style="${SMALL}">${escapeHtml(ignore)}</p>
       ${SIGN_OFF_HTML}
     `)
 
-  const text = [hello.text, intro, canDo, signIn, `Sign in: ${loginUrl}`, forgot, SIGN_OFF_TEXT].join(
+  const text = [hello.text, intro, canDo, how, `Join: ${joinLink}`, expiry, ignore, SIGN_OFF_TEXT].join(
     '\n\n'
   )
 
-  return { subject: `You now have access to the ${companyName} referral portal`, html, text }
+  return { subject: `You're invited to the ${companyName} referral portal`, html, text }
 }
 
 /**
