@@ -19,14 +19,26 @@ function monthOf(today: Date): string {
 }
 
 /**
- * Paid and Void come straight from Salesforce. An unpaid line is "earned"
- * once its month has started and "upcoming" before that.
+ * Paid and Void come straight from Salesforce. An unpaid month of a recurring
+ * fee is "earned" once its month has started and "upcoming" before that. A
+ * one-time fee is earned when the lease is signed, so it is never upcoming.
  */
 export function feeLineState(line: ReferralFeeLine, today: Date): FeeLineState {
   if (line.status === 'Paid') return 'paid'
   if (line.status === 'Void') return 'voided'
+  if (line.fee_type === 'One-Time') return 'earned'
   if (line.earned_month && line.earned_month.slice(0, 7) > monthOf(today)) return 'upcoming'
   return 'earned'
+}
+
+/**
+ * Whether the Upcoming total is shown: for a company on the recurring
+ * program, or one that still has upcoming months from recurring placements
+ * made before it switched to one-time. A one-time company otherwise never
+ * sees it (Cory, 2026-12-17). `programType` is null until the sync has read it.
+ */
+export function showUpcoming(programType: string | null, summary: FeeSummary): boolean {
+  return programType === 'Recurring' || summary.upcoming > 0
 }
 
 export interface FeeSummary {

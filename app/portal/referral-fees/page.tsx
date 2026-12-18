@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { PartnerAdminOnly } from '@/components/partner/PartnerAdminOnly'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
-import { fetchReferralFeeLines, fetchReferralFeePayments } from '@/lib/partner-api'
+import { fetchFeePrograms, fetchReferralFeeLines, fetchReferralFeePayments } from '@/lib/partner-api'
 import {
   FEE_STATE_LABEL,
   feeLineState,
@@ -12,6 +12,7 @@ import {
   formatFeeMonth,
   groupFeesByPlacement,
   paymentCoverage,
+  showUpcoming,
   summarizeFees,
   type FeeLineState,
   type FeePlacement,
@@ -208,18 +209,23 @@ function PaymentsTable({ payments }: { payments: ReferralFeePayment[] }) {
 }
 
 function ReferralFeesContent() {
-  const [data, setData] = useState<{ lines: ReferralFeeLine[]; payments: ReferralFeePayment[] } | null>(
-    null
-  )
+  const [data, setData] = useState<{
+    lines: ReferralFeeLine[]
+    payments: ReferralFeePayment[]
+    /** One-Time or Recurring, from Salesforce; null until the sync has read it. */
+    programType: string | null
+  } | null>(null)
   const [error, setError] = useState<string | null>(null)
   // One "today" for the whole page, so every line is judged against the same month.
   const [today] = useState(() => new Date())
 
   useEffect(() => {
     let canceled = false
-    Promise.all([fetchReferralFeeLines(), fetchReferralFeePayments()])
-      .then(([lines, payments]) => {
-        if (!canceled) setData({ lines, payments })
+    // The program only decides whether the Upcoming tile shows.
+    Promise.all([fetchReferralFeeLines(), fetchReferralFeePayments(), fetchFeePrograms().catch(() => [])])
+      .then(([lines, payments, programs]) => {
+        // A company admin can read only their own company's program.
+        if (!canceled) setData({ lines, payments, programType: programs[0]?.fee_type ?? null })
       })
       .catch((err) => {
         if (!canceled) setError(err instanceof Error ? err.message : 'Failed to load referral fees')
@@ -231,6 +237,7 @@ function ReferralFeesContent() {
 
   const summary = useMemo(() => (data ? summarizeFees(data.lines, today) : null), [data, today])
   const placements = useMemo(() => (data ? groupFeesByPlacement(data.lines) : []), [data])
+  const withUpcoming = data && summary ? showUpcoming(data.programType, summary) : false
 
   return (
     <div className="max-w-5xl mx-auto space-y-6">
@@ -255,18 +262,20 @@ function ReferralFeesContent() {
 
       {data && summary && (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className={`grid grid-cols-1 gap-4 ${withUpcoming ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
             <SummaryTile label="Paid to date" amount={summary.paid} hint="Fees already paid to you." />
             <SummaryTile
               label="Earned, not yet paid"
               amount={summary.earned}
               hint="Through this month. Paid monthly."
             />
-            <SummaryTile
-              label="Upcoming"
-              amount={summary.upcoming}
-              hint="Future months of current leases."
-            />
+            {withUpcoming && (
+              <SummaryTile
+                label="Upcoming"
+                amount={summary.upcoming}
+                hint="Future months of current leases."
+              />
+            )}
           </div>
 
           <section aria-labelledby="fees-by-placement" className="space-y-3">

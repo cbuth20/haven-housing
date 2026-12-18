@@ -151,6 +151,9 @@ const handler: Handler = requireAuth(async (event) => {
       }
     }
 
+    // The emailed partner setup link has done its job.
+    await supabaseAdmin.from('partner_setup_links').delete().eq('user_id', event.userId)
+
     console.log('User onboarding completed:', event.userId)
 
     return {

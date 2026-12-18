@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { randomBytes } from 'crypto'
 import { handler as createReferral } from '../../netlify/functions/partner-referrals-create'
+import { handler as updateCompany } from '../../netlify/functions/partner-companies-update'
 import { runPartnerSync } from '../../netlify/functions/utils/partner-sync'
 import { admin, browser, call, makeCompany, makeReferral, makeUser, type TestUser } from './helpers'
 import { installFakeSalesforce, type FakeSalesforce } from './fake-salesforce'
@@ -88,6 +89,36 @@ describe('submitting a referral', () => {
 })
 
 describe('the partner sync', () => {
+  it("copies each partner's referral fee program, visible to staff and the company's admins only", async () => {
+    const { account, company, companyAdmin, member } = await linkedCompany()
+    const other = await linkedCompany()
+    const staff = await makeUser({ staff: true })
+    org.add('Account', { Id: account, Rebate_Type__c: 'Recurring', Rebate_Amount__c: 300 })
+    org.add('Account', { Id: other.account, Rebate_Type__c: 'One-Time', Rebate_Amount__c: 200 })
+
+    const result = await runPartnerSync(25_000)
+    expect(result.errors).toEqual([])
+    const { data: stored } = await admin.from('partner_fee_programs').select('fee_type, amount').eq('company_id', company.id).single()
+    expect(stored).toEqual({ fee_type: 'Recurring', amount: 300 })
+
+    const read = async (token: string) =>
+      (await browser(token).from('partner_fee_programs').select('company_id, fee_type').in('company_id', [company.id, other.company.id])).data
+    expect(await read(companyAdmin.token)).toEqual([{ company_id: company.id, fee_type: 'Recurring' }])
+    expect(await read(member.token)).toEqual([])
+    expect(await read(staff.token)).toHaveLength(2)
+
+    // Changed in Salesforce: the portal follows. Unlinked: the copy goes.
+    org.find('Account', account)!.Rebate_Type__c = 'One-Time'
+    await admin.from('partner_companies').update({ salesforce_account_id: null }).eq('id', other.company.id)
+    await runPartnerSync(25_000)
+    expect((await read(staff.token))).toEqual([{ company_id: company.id, fee_type: 'One-Time' }])
+
+    // Linked to a different account: the old account's program isn't shown against it.
+    const relink = await call(updateCompany, { token: staff.token, body: { id: company.id, salesforce_account_id: accountId() } })
+    expect(relink.status).toBe(200)
+    expect(await read(staff.token)).toEqual([])
+  })
+
   it('updates statuses, but only from records on the referral’s own partner', async () => {
     const { account, company, member } = await linkedCompany()
     const oursId = recordId('a0t')

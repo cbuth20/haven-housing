@@ -4,7 +4,7 @@ import { getAppUrl } from './email-service'
 import {
   buildPartnerInvitationEmail,
   buildPartnerJoinEmail,
-  JOIN_LINK_DAYS,
+  INVITE_LINK_DAYS,
   sendPartnerEmail,
 } from './partner-emails'
 
@@ -126,43 +126,71 @@ export async function inviterName(userId: string, userRole: string): Promise<str
   return data?.full_name?.trim() || data?.email || null
 }
 
+/** When a new emailed invitation link stops working. */
+function inviteLinkExpiry(): Date {
+  return new Date(Date.now() + INVITE_LINK_DAYS * 24 * 60 * 60 * 1000)
+}
+
+/** SHA-256 of an emailed link's secret, as stored in partner_invites and partner_setup_links. */
+export function hashJoinToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex')
+}
+
 /**
- * Emails a fresh sign-in link that takes the person to account setup.
- * Used for the first invitation and for resending it.
+ * Emails a new person a link to set up their account, good for
+ * INVITE_LINK_DAYS. The link is ours (/setup?token=…), not a Supabase sign-in
+ * link, which expires within the hour: following it asks partner-setup-link
+ * for a fresh sign-in link at that moment. Used for the first invitation and
+ * for resending it; a new link replaces the old one.
  */
 export async function sendPartnerInvitation(
+  userId: string,
   email: string,
   fullName: string | null,
   role: PartnerRole,
   context: Pick<InviteContext, 'companyName' | 'invitedBy'>
 ): Promise<'sent' | 'no_link' | 'email_off' | 'email_failed'> {
-  const { data: linkData, error: linkError } = await supabaseAdmin.auth.admin.generateLink({
-    type: 'magiclink',
-    email,
-  })
+  // Kept so a resend whose email doesn't go out leaves the earlier, still
+  // valid link working rather than replacing it with one nobody received.
+  const { data: previous } = await supabaseAdmin
+    .from('partner_setup_links')
+    .select('user_id, token_hash, expires_at, created_at')
+    .eq('user_id', userId)
+    .maybeSingle()
 
-  if (linkError || !linkData?.properties?.hashed_token) {
-    console.error('Failed to generate partner invitation link:', linkError)
+  const token = randomBytes(32).toString('base64url')
+  const { error } = await supabaseAdmin.from('partner_setup_links').upsert(
+    {
+      user_id: userId,
+      token_hash: hashJoinToken(token),
+      expires_at: inviteLinkExpiry().toISOString(),
+      created_at: new Date().toISOString(),
+    },
+    { onConflict: 'user_id' }
+  )
+  if (error) {
+    console.error('Failed to save partner setup link:', error)
     return 'no_link'
   }
 
-  const setupLink = `${getAppUrl()}/auth/callback?token_hash=${linkData.properties.hashed_token}&type=magiclink`
+  const setupLink = `${getAppUrl()}/setup?token=${token}`
   const message = buildPartnerInvitationEmail(
     { to: email, fullName, role, companyName: context.companyName, invitedBy: context.invitedBy },
     setupLink
   )
   const result = await sendPartnerEmail(email, message)
   if (result.success) return 'sent'
+
+  const restore = previous
+    ? supabaseAdmin.from('partner_setup_links').upsert(previous, { onConflict: 'user_id' })
+    : supabaseAdmin.from('partner_setup_links').delete().eq('user_id', userId)
+  const { error: restoreError } = await restore
+  if (restoreError) console.error('Failed to restore the earlier setup link:', restoreError)
   return result.notConfigured ? 'email_off' : 'email_failed'
 }
 
 /** Shown when this site has no email service set up. */
 export const EMAIL_OFF = "email isn't set up on this site"
-
-/** SHA-256 of a join link's secret, as stored in partner_invites. */
-export function hashJoinToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex')
-}
 
 /**
  * Invites an existing account by emailing it a join link. Anyone can register
@@ -179,7 +207,7 @@ async function sendJoinLink(
   context: InviteContext
 ): Promise<PartnerInviteResult> {
   const token = randomBytes(32).toString('base64url')
-  const expiresAt = new Date(Date.now() + JOIN_LINK_DAYS * 24 * 60 * 60 * 1000)
+  const expiresAt = inviteLinkExpiry()
 
   const { error } = await supabaseAdmin.from('partner_invites').upsert(
     {
@@ -207,7 +235,7 @@ async function sendJoinLink(
     return {
       email,
       status: 'link_sent',
-      message: `Already has an account, so we emailed a link to join. They're added once they follow it (within ${JOIN_LINK_DAYS} days)`,
+      message: `Already has an account, so we emailed a link to join. They're added once they follow it (within ${INVITE_LINK_DAYS} days)`,
     }
   }
 
@@ -302,7 +330,7 @@ export async function inviteToCompany(
       return { email, status: 'failed', message: 'Could not add this person' }
     }
 
-    const sent = await sendPartnerInvitation(email, fullName, input.role, context)
+    const sent = await sendPartnerInvitation(userId, email, fullName, input.role, context)
 
     if (sent === 'no_link') {
       await rollback()

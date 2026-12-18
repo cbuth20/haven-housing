@@ -11,12 +11,43 @@ import { useTeam } from '@/hooks/useTeam'
 import {
   createCompany,
   fetchCompanies,
+  fetchFeePrograms,
   fetchPendingInvites,
   runPartnerSync,
   updateCompany,
   type PendingPartnerInvite,
 } from '@/lib/partner-api'
-import type { PartnerCompany } from '@/types/partner'
+import { formatFeeAmount } from '@/lib/referral-fees'
+import type { PartnerCompany, PartnerFeeProgram } from '@/types/partner'
+
+/** "Recurring, $200.00" or a reason there's nothing to show. */
+function programSummary(company: PartnerCompany, program: PartnerFeeProgram | undefined): string | null {
+  if (!company.salesforce_account_id) return null
+  if (!program) return 'Not read from Salesforce yet'
+  if (!program.fee_type) return 'Not set in Salesforce'
+  return program.amount === null ? program.fee_type : `${program.fee_type}, ${formatFeeAmount(program.amount)}`
+}
+
+/**
+ * The company's referral fee program as Salesforce has it. Changed in
+ * Salesforce on the Account (Rebate Type, Rebate Amount); the sync copies it.
+ */
+function FeeProgram({ company, program }: { company: PartnerCompany; program: PartnerFeeProgram | undefined }) {
+  const summary = programSummary(company, program)
+  return (
+    <div className="bg-gray-50 rounded-lg px-4 py-3 text-sm">
+      <p className="text-gray-700">
+        <span className="font-medium text-gray-900">Referral fee program: </span>
+        {summary ?? <span className="text-gray-500">Link a Salesforce account to see it</span>}
+      </p>
+      <p className="text-xs text-gray-500 mt-1">
+        From the Salesforce account&apos;s Rebate Type and Rebate Amount. To change the program, edit them in
+        Salesforce; the portal picks up the change on the next sync. Placements already signed keep the type they
+        were signed under.
+      </p>
+    </div>
+  )
+}
 
 function CreateCompanyForm({
   onCreated,
@@ -210,9 +241,11 @@ function WaitingToJoin({ companyId, reloadOn }: { companyId: string; reloadOn: u
 
 function CompanyPanel({
   company,
+  program,
   onCompanyChanged,
 }: {
   company: PartnerCompany
+  program: PartnerFeeProgram | undefined
   onCompanyChanged: (company: PartnerCompany) => void
 }) {
   const { members, error: teamError, reload: load } = useTeam(company.id)
@@ -258,6 +291,8 @@ function CompanyPanel({
 
       <SalesforceLinkForm company={company} onCompanyChanged={onCompanyChanged} />
 
+      <FeeProgram company={company} program={program} />
+
       <section aria-labelledby="panel-invite-heading">
         <h4 id="panel-invite-heading" className="text-sm font-heading font-bold text-navy mb-3">
           Invite people
@@ -270,7 +305,7 @@ function CompanyPanel({
           Team
         </h4>
         {members ? (
-          <TeamList members={members} canRemoveAdmins onChanged={load} />
+          <TeamList members={members} isHavenStaff onChanged={load} />
         ) : (
           !error && (
             <div className="py-8">
@@ -286,13 +321,20 @@ function CompanyPanel({
 }
 
 /** Runs the Salesforce sync now instead of waiting for the hourly run. */
-function SyncNowButton({ onMessage }: { onMessage: (message: { ok: boolean; text: string }) => void }) {
+function SyncNowButton({
+  onMessage,
+  onSynced,
+}: {
+  onMessage: (message: { ok: boolean; text: string }) => void
+  onSynced: () => void
+}) {
   const [isSyncing, setIsSyncing] = useState(false)
 
   const sync = async () => {
     setIsSyncing(true)
     try {
       const result = await runPartnerSync()
+      onSynced()
       const summary = `${result.statusesUpdated} referral status updates, ${result.phonedInUpdated} phoned-in referral changes, ${result.contactsLinked} team members linked to Contacts, ${result.lines} referral fee lines, ${result.payments} payments.`
       onMessage(
         result.errors.length > 0
@@ -315,6 +357,7 @@ function SyncNowButton({ onMessage }: { onMessage: (message: { ok: boolean; text
 
 export default function PartnersPage() {
   const [companies, setCompanies] = useState<PartnerCompany[] | null>(null)
+  const [programs, setPrograms] = useState<Map<string, PartnerFeeProgram>>(new Map())
   const [error, setError] = useState<string | null>(null)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -322,9 +365,12 @@ export default function PartnersPage() {
 
   useEffect(() => {
     let canceled = false
-    fetchCompanies()
-      .then((data) => {
-        if (!canceled) setCompanies(data)
+    // The program is extra detail: without it the page still works.
+    Promise.all([fetchCompanies(), fetchFeePrograms().catch(() => [])])
+      .then(([data, programRows]) => {
+        if (canceled) return
+        setCompanies(data)
+        setPrograms(new Map(programRows.map((p) => [p.company_id, p])))
       })
       .catch((err) => {
         if (!canceled) setError(err instanceof Error ? err.message : 'Failed to load companies')
@@ -336,8 +382,24 @@ export default function PartnersPage() {
 
   const selected = companies?.find((c) => c.id === selectedId) ?? null
 
+  // A sync may have read new programs from Salesforce.
+  const reloadPrograms = () => {
+    fetchFeePrograms()
+      .then((rows) => setPrograms(new Map(rows.map((p) => [p.company_id, p]))))
+      .catch(() => {})
+  }
+
   const replaceCompany = (updated: PartnerCompany) => {
+    const before = companies?.find((c) => c.id === updated.id)
     setCompanies((prev) => prev?.map((c) => (c.id === updated.id ? updated : c)) ?? prev)
+    // Relinked: the server dropped the old account's program; so does the page.
+    if (before && before.salesforce_account_id !== updated.salesforce_account_id) {
+      setPrograms((prev) => {
+        const next = new Map(prev)
+        next.delete(updated.id)
+        return next
+      })
+    }
   }
 
   const handleCreated = (company: PartnerCompany) => {
@@ -357,7 +419,7 @@ export default function PartnersPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <SyncNowButton onMessage={setSyncMessage} />
+          <SyncNowButton onMessage={setSyncMessage} onSynced={reloadPrograms} />
           <Button variant="primary" size="sm" onClick={() => setIsCreateOpen(true)}>
             Add Company
           </Button>
@@ -403,6 +465,7 @@ export default function PartnersPage() {
                   <tr className="text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     <th scope="col" className="px-4 py-3">Company</th>
                     <th scope="col" className="px-4 py-3">Salesforce account</th>
+                    <th scope="col" className="px-4 py-3">Referral fee program</th>
                     <th scope="col" className="px-4 py-3">Portal access</th>
                     <th scope="col" className="px-4 py-3"><span className="sr-only">Actions</span></th>
                   </tr>
@@ -413,6 +476,9 @@ export default function PartnersPage() {
                       <td className="px-4 py-3 font-medium text-gray-900">{c.name}</td>
                       <td className="px-4 py-3 text-gray-700">
                         {c.salesforce_account_id || <span className="text-gray-400">Not linked</span>}
+                      </td>
+                      <td className="px-4 py-3 text-gray-700">
+                        {programSummary(c, programs.get(c.id)) ?? <span className="text-gray-400">None</span>}
                       </td>
                       <td className="px-4 py-3">
                         <span
@@ -446,7 +512,14 @@ export default function PartnersPage() {
       </Modal>
 
       <Modal isOpen={!!selected} onClose={() => setSelectedId(null)} title={selected?.name ?? ''} size="xl">
-        {selected && <CompanyPanel key={selected.id} company={selected} onCompanyChanged={replaceCompany} />}
+        {selected && (
+          <CompanyPanel
+            key={selected.id}
+            company={selected}
+            program={programs.get(selected.id)}
+            onCompanyChanged={replaceCompany}
+          />
+        )}
       </Modal>
     </div>
   )

@@ -22,7 +22,7 @@ test('staff set up a company; an invited admin sets up, submits a referral and s
   // The invitee, in a separate browser session.
   const inviteeContext = await browser.newContext()
   const invitee = await inviteeContext.newPage()
-  await invitee.goto(await emailedLink(emailsTo, linkIn, inviteeEmail, '/auth/callback'))
+  await invitee.goto(await emailedLink(emailsTo, linkIn, inviteeEmail, '/setup?token='))
   await expect(invitee).toHaveURL(/\/onboard/)
   const password = testPassword()
   await invitee.locator('#full_name').fill('Pat Partner')

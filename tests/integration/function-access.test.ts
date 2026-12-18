@@ -35,6 +35,7 @@ const SIGNED_IN: string[] = [
   'partner-members-invite',
   'partner-members-remove',
   'partner-members-resend',
+  'partner-members-role',
   'partner-referrals-create',
   'users-onboard',
 ]
@@ -44,6 +45,7 @@ const PARTNER_ONLY: string[] = [
   'partner-members-invite',
   'partner-members-remove',
   'partner-members-resend',
+  'partner-members-role',
   'partner-referrals-create',
 ]
 
@@ -88,7 +90,7 @@ describe.each(SIGNED_IN)('%s (signed in)', (name) => {
 describe.each(PARTNER_ONLY)('%s (partner companies only)', (name) => {
   it('refuses an account with no partner company', async () => {
     const res = await call(await handlerOf(name), {
-      body: { members: [{ email: 'x@example.test' }], user_id: client.id },
+      body: { members: [{ email: 'x@example.test' }], user_id: client.id, role: 'admin' },
       token: client.token,
     })
     expect(res.status).toBe(403)

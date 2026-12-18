@@ -3,21 +3,27 @@
 import { useState } from 'react'
 import { Button } from '@/components/common/Button'
 import { Modal } from '@/components/common/Modal'
-import { removeMember, resendInvitation } from '@/lib/partner-api'
-import type { PartnerTeamMember } from '@/types/partner'
+import { changeMemberRole, removeMember, resendInvitation } from '@/lib/partner-api'
+import type { PartnerRole, PartnerTeamMember } from '@/types/partner'
 
 interface TeamListProps {
   members: PartnerTeamMember[]
-  /** The signed-in user, who cannot remove themselves. */
+  /** The signed-in user, who cannot remove themselves or change their own role. */
   currentUserId?: string
-  /** Company admins can remove members only; Haven admins can remove anyone. */
-  canRemoveAdmins?: boolean
+  /**
+   * Haven staff can remove anyone and change anyone's role. A company admin
+   * can remove members only, and can make a member an admin but not the
+   * reverse.
+   */
+  isHavenStaff?: boolean
   onChanged: () => void
 }
 
-export function TeamList({ members, currentUserId, canRemoveAdmins = false, onChanged }: TeamListProps) {
+export function TeamList({ members, currentUserId, isHavenStaff = false, onChanged }: TeamListProps) {
   const [confirm, setConfirm] = useState<PartnerTeamMember | null>(null)
   const [isRemoving, setIsRemoving] = useState(false)
+  const [roleChange, setRoleChange] = useState<{ member: PartnerTeamMember; role: PartnerRole } | null>(null)
+  const [isChangingRole, setIsChangingRole] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [resendingId, setResendingId] = useState<string | null>(null)
@@ -36,7 +42,31 @@ export function TeamList({ members, currentUserId, canRemoveAdmins = false, onCh
   }
 
   const canRemove = (m: PartnerTeamMember) =>
-    m.id !== currentUserId && (m.role === 'member' || canRemoveAdmins)
+    m.id !== currentUserId && (m.role === 'member' || isHavenStaff)
+
+  /** The role this person can be switched to by the viewer, if any. */
+  const nextRole = (m: PartnerTeamMember): PartnerRole | null => {
+    if (m.id === currentUserId) return null
+    if (m.role === 'member') return 'admin'
+    return isHavenStaff ? 'member' : null
+  }
+
+  const handleRoleChange = async () => {
+    if (!roleChange) return
+    setIsChangingRole(true)
+    setError(null)
+    setNotice(null)
+    try {
+      setNotice(await changeMemberRole(roleChange.member.id, roleChange.role))
+      setRoleChange(null)
+      onChanged()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to change the role')
+      setRoleChange(null)
+    } finally {
+      setIsChangingRole(false)
+    }
+  }
 
   const handleRemove = async () => {
     if (!confirm) return
@@ -119,6 +149,16 @@ export function TeamList({ members, currentUserId, canRemoveAdmins = false, onCh
                       {resendingId === m.id ? 'Sending...' : 'Resend'}
                     </button>
                   )}
+                  {nextRole(m) && (
+                    <button
+                      type="button"
+                      onClick={() => setRoleChange({ member: m, role: nextRole(m)! })}
+                      aria-label={`${nextRole(m) === 'admin' ? 'Make admin' : 'Make member'}: ${m.email}`}
+                      className="text-xs font-medium text-blue-700 bg-blue-50 rounded px-2 py-1 hover:bg-blue-100"
+                    >
+                      {nextRole(m) === 'admin' ? 'Make admin' : 'Make member'}
+                    </button>
+                  )}
                   {canRemove(m) && (
                     <button
                       type="button"
@@ -134,6 +174,40 @@ export function TeamList({ members, currentUserId, canRemoveAdmins = false, onCh
           </tbody>
         </table>
       </div>
+
+      <Modal
+        isOpen={!!roleChange}
+        onClose={() => setRoleChange(null)}
+        title={roleChange?.role === 'admin' ? 'Make admin' : 'Make member'}
+        size="sm"
+      >
+        {roleChange && (
+          <div className="space-y-4">
+            <p className="text-gray-700">
+              {roleChange.role === 'admin' ? (
+                <>
+                  Make <strong>{roleChange.member.full_name || roleChange.member.email}</strong> an admin? They will
+                  see all of the company&apos;s referrals and referral fees, and can invite and remove members.
+                  {!isHavenStaff && ' Only Haven Housing Solutions can change an admin back to a member or remove them.'}
+                </>
+              ) : (
+                <>
+                  Make <strong>{roleChange.member.full_name || roleChange.member.email}</strong> a member? They will
+                  see only the referrals they submit, and no referral fees.
+                </>
+              )}
+            </p>
+            <div className="flex justify-end gap-3">
+              <Button variant="ghost" size="sm" onClick={() => setRoleChange(null)} disabled={isChangingRole}>
+                Cancel
+              </Button>
+              <Button variant="primary" size="sm" onClick={handleRoleChange} isLoading={isChangingRole}>
+                {roleChange.role === 'admin' ? 'Make admin' : 'Make member'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal isOpen={!!confirm} onClose={() => setConfirm(null)} title="Remove team member" size="sm">
         {confirm && (

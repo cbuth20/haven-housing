@@ -4,7 +4,9 @@ import {
   linesQuery,
   mapLine,
   mapPayment,
+  mapProgram,
   paymentsQuery,
+  programsQuery,
   referralStatusChanges,
   soqlIdList,
   staleIds,
@@ -225,5 +227,27 @@ describe('staleIds', () => {
         ['A']
       )
     ).toEqual(['2'])
+  })
+})
+
+describe('programs', () => {
+  it('reads the program of linked accounts only', () => {
+    expect(programsQuery([ACCOUNT_18, "x' OR Id != null"])).toBe(
+      `SELECT Id, Rebate_Type__c, Rebate_Amount__c FROM Account WHERE Id IN ('${ACCOUNT_18}')`
+    )
+  })
+
+  it('maps an account to its company, by either id form', () => {
+    expect(mapProgram({ Id: ACCOUNT_18, Rebate_Type__c: 'Recurring', Rebate_Amount__c: 200 }, companies, NOW)).toEqual({
+      company_id: COMPANY,
+      fee_type: 'Recurring',
+      amount: 200,
+      synced_at: NOW,
+    })
+    expect(mapProgram({ Id: '001000000000999AAA', Rebate_Type__c: 'One-Time', Rebate_Amount__c: 1 }, companies, NOW)).toBeNull()
+  })
+
+  it('stores a blank type as none', () => {
+    expect(mapProgram({ Id: ACCOUNT_18, Rebate_Type__c: ' ', Rebate_Amount__c: null }, companies, NOW)?.fee_type).toBeNull()
   })
 })

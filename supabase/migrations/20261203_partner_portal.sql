@@ -430,6 +430,58 @@ CREATE POLICY "Haven admins can view partner invites"
   ON partner_invites FOR SELECT
   USING (is_admin());
 
+-- ---------------------------------------------------------------------------
+-- Account setup links for new people
+--
+-- A new person's invitation email links to /setup?token=…, which lasts
+-- INVITE_LINK_DAYS. Following it asks for a fresh one-time sign-in link at
+-- that moment, so Supabase's short sign-in link lifetime doesn't cut the
+-- invitation short. The row is removed once the account is set up or the
+-- person leaves the team; resending replaces it.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE partner_setup_links (
+  user_id UUID PRIMARY KEY REFERENCES user_profiles(id) ON DELETE CASCADE,
+  -- SHA-256 of the secret in the emailed link; the secret itself is not kept.
+  token_hash TEXT NOT NULL UNIQUE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE partner_setup_links ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON partner_setup_links FROM anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON partner_setup_links TO service_role;
+
+-- ---------------------------------------------------------------------------
+-- Referral fee program
+--
+-- Each linked company's program, copied from its Salesforce Account
+-- (Rebate_Type__c, Rebate_Amount__c) by the partner sync. Salesforce is where
+-- it is changed. Kept apart from partner_companies because every member can
+-- read their own company row, and members never see money.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE partner_fee_programs (
+  company_id UUID PRIMARY KEY REFERENCES partner_companies(id) ON DELETE CASCADE,
+  -- One-Time or Recurring. Not constrained so Salesforce can add a value.
+  fee_type TEXT,
+  amount NUMERIC(12, 2),
+  synced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE partner_fee_programs ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON partner_fee_programs FROM anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON partner_fee_programs TO service_role;
+GRANT SELECT ON partner_fee_programs TO authenticated;
+
+CREATE POLICY "Haven admins can view all fee programs"
+  ON partner_fee_programs FOR SELECT
+  USING (is_admin());
+
+CREATE POLICY "Partner admins can view own company fee program"
+  ON partner_fee_programs FOR SELECT
+  USING (is_partner_admin() AND company_id = current_partner_company_id());
+
 -- Signs an account out on every device. Server code calls it when someone
 -- accepts an invitation.
 CREATE OR REPLACE FUNCTION revoke_user_sessions(target UUID)

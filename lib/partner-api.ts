@@ -2,6 +2,7 @@ import { supabase } from '@/lib/supabase'
 import { getAuthHeaders } from '@/lib/auth-headers'
 import type {
   PartnerCompany,
+  PartnerFeeProgram,
   PartnerInvitee,
   PartnerInviteResult,
   PartnerRole,
@@ -55,6 +56,19 @@ async function post<T>(endpoint: string, body: unknown): Promise<T> {
 
 export async function fetchCompanies(): Promise<PartnerCompany[]> {
   const { data, error } = await supabase.from('partner_companies').select('*').order('name')
+  if (error) throw new Error(error.message)
+  return data ?? []
+}
+
+/**
+ * Referral fee programs the signed-in user may see: every company's for Haven
+ * staff, their own company's for a company admin, none for a member.
+ */
+export async function fetchFeePrograms(): Promise<PartnerFeeProgram[]> {
+  const { data, error } = await supabase
+    .from('partner_fee_programs')
+    .select('company_id, fee_type, amount, synced_at')
+    .order('company_id')
   if (error) throw new Error(error.message)
   return data ?? []
 }
@@ -178,6 +192,7 @@ export interface PartnerSyncSummary {
   statusesUpdated: number
   contactsLinked: number
   phonedInUpdated: number
+  programs: number
   payments: number
   lines: number
   removed: number
@@ -244,6 +259,15 @@ export async function inviteMembers(
   }
 
   return results
+}
+
+/**
+ * Changes someone's role on a team. Haven staff can make anyone an admin or a
+ * member; a company admin can only make a member of their team an admin.
+ */
+export async function changeMemberRole(userId: string, role: PartnerRole): Promise<string> {
+  const { message } = await post<{ message: string }>('partner-members-role', { user_id: userId, role })
+  return message
 }
 
 export async function removeMember(userId: string): Promise<void> {

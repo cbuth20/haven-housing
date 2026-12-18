@@ -35,7 +35,7 @@ function button(href: string, label: string): string {
       <table width="100%" cellpadding="0" cellspacing="0" style="margin: 28px 0;">
         <tr>
           <td align="center">
-            <a href="${escapeHtml(href)}" style="display: inline-block; padding: 14px 32px; background-color: #1e40af; color: #ffffff; text-decoration: none; border-radius: 6px; font-size: 16px; font-weight: 600;">
+            <a href="${escapeHtml(href)}" style="display: inline-block; padding: 14px 32px; background-color: #063665; color: #ffffff; text-decoration: none; border-radius: 6px; font-size: 16px; font-weight: 600;">
               ${label}
             </a>
           </td>
@@ -72,6 +72,9 @@ const SIGN_OFF_HTML = `
       </p>`
 const SIGN_OFF_TEXT = 'Thank you,\nHaven Housing Solutions'
 
+/** Days an emailed invitation link stays open, for new and existing accounts alike. */
+export const INVITE_LINK_DAYS = 7
+
 /** A new account: the link takes them to account setup. */
 export function buildPartnerInvitationEmail(
   details: PartnerEmailDetails,
@@ -86,7 +89,7 @@ export function buildPartnerInvitationEmail(
   const intro = opening('invited you to join', invitedBy, companyName)
   const canDo = whatYouCanDo(role, companyName)
   const after = `After you set up your account, sign in any time at ${loginUrl} with ${to}.`
-  const expiry = `The button works once and expires after a short time. If it no longer works, ask ${askFor} to send a new invitation.`
+  const expiry = `The button expires in ${INVITE_LINK_DAYS} days. If it no longer works, ask ${askFor} to send a new invitation.`
   const ignore = "If you weren't expecting this, you can ignore this email."
 
   const html = emailLayout(`
@@ -118,9 +121,6 @@ export function buildPartnerInvitationEmail(
   return { subject, html, text }
 }
 
-/** Days an invitation for an existing account stays open. */
-export const JOIN_LINK_DAYS = 7
-
 /**
  * An existing website account invited to a company. They join by following
  * the link and choosing a password, which proves the inbox is theirs.
@@ -132,7 +132,7 @@ export function buildPartnerJoinEmail(details: PartnerEmailDetails, joinLink: st
   const intro = opening('invited you to join', invitedBy, companyName)
   const canDo = whatYouCanDo(role, companyName)
   const how = `You already have an account with ${to}. To join, follow the button and choose a password. You can keep your current one by typing it again.`
-  const expiry = `The button expires in ${JOIN_LINK_DAYS} days. If it no longer works, ask Haven Housing Solutions to invite you again.`
+  const expiry = `The button expires in ${INVITE_LINK_DAYS} days. If it no longer works, ask Haven Housing Solutions to invite you again.`
   const ignore = "If you weren't expecting this, you can ignore this email."
 
   const html = emailLayout(`

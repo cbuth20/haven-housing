@@ -8,12 +8,16 @@ import {
   salesforceIdKey,
   mapLine,
   mapPayment,
+  mapProgram,
   paymentsQuery,
+  programsQuery,
   referralStatusChanges,
   staleIds,
   type CompanyByAccount,
   type FeeLineRow,
   type FeePaymentRow,
+  type FeeProgramRow,
+  type SalesforceAccountProgram,
   type SalesforceLineRecord,
   type SalesforcePaymentRecord,
   type SalesforceReferralRecord,
@@ -49,6 +53,8 @@ export interface PartnerSyncResult {
   contactsLinked: number
   /** Referrals Haven's team entered in Salesforce, added or changed here. */
   phonedInUpdated: number
+  /** Companies whose referral fee program was read from their Account. */
+  programs: number
   payments: number
   lines: number
   removed: number
@@ -231,6 +237,38 @@ async function syncPhonedIn(
   return upserts.length + stale.length
 }
 
+/**
+ * Copies each linked company's referral fee program (One-Time or Recurring,
+ * and the amount) from its Account. A company whose Account no longer comes
+ * back, or that is no longer linked, loses its copy rather than keeping an
+ * old program.
+ */
+async function syncPrograms(client: SalesforceClient, companies: CompanyByAccount, accountIds: string[]) {
+  const records = companies.size
+    ? await client.query<SalesforceAccountProgram>(programsQuery(accountIds))
+    : []
+  const syncedAt = new Date().toISOString()
+  const rows = records
+    .map((record) => mapProgram(record, companies, syncedAt))
+    .filter((row): row is FeeProgramRow => row !== null)
+
+  for (const batch of chunks(rows)) {
+    const { error } = await supabaseAdmin.from('partner_fee_programs').upsert(batch, { onConflict: 'company_id' })
+    check(error, 'Saving fee programs')
+  }
+
+  const kept = new Set(rows.map((r) => r.company_id))
+  const stored = await loadAll<{ company_id: string }>('Loading fee programs', (from, to) =>
+    supabaseAdmin.from('partner_fee_programs').select('company_id').order('company_id').range(from, to)
+  )
+  const stale = stored.map((r) => r.company_id).filter((id) => !kept.has(id))
+  for (const ids of chunks(stale, DELETE_CHUNK)) {
+    const { error } = await supabaseAdmin.from('partner_fee_programs').delete().in('company_id', ids)
+    check(error, 'Removing old fee programs')
+  }
+  return rows.length
+}
+
 async function removeStale(table: string, fetchedSalesforceIds: string[], companyIds: string[]) {
   // Only rows of companies that were part of this run: a company that has
   // been unlinked keeps its history rather than losing it.
@@ -334,8 +372,8 @@ async function syncFees(client: SalesforceClient, companies: CompanyByAccount, a
 /**
  * One full pass: resend referrals that never reached Salesforce, copy
  * referral statuses back, link members to Contacts, copy in referrals
- * Haven's team entered for a partner, then copy referral fee lines and
- * payments.
+ * Haven's team entered for a partner, copy each partner's referral fee
+ * program, then copy referral fee lines and payments.
  *
  * Never throws. Each step is independent, so one failing does not stop the
  * others; failures are listed in `errors`.
@@ -354,6 +392,7 @@ export async function runPartnerSync(budgetMs: number): Promise<PartnerSyncResul
     statusesUpdated: 0,
     contactsLinked: 0,
     phonedInUpdated: 0,
+    programs: 0,
     payments: 0,
     lines: 0,
     removed: 0,
@@ -433,6 +472,14 @@ export async function runPartnerSync(budgetMs: number): Promise<PartnerSyncResul
     const problems: string[] = []
     result.phonedInUpdated = await syncPhonedIn(client, companies, accountIds, problems)
     result.errors.push(...problems.map((p) => `phoned-in referrals: ${p}`))
+  })
+
+  await step('fee programs', async () => {
+    // Read the links again: if staff relinked a company during the run, the
+    // old account's program must not be written back under it.
+    linked = null
+    const { companies, accountIds } = await linkedCompanies()
+    result.programs = await syncPrograms(client, companies, accountIds)
   })
 
   await step('referral fees', async () => {

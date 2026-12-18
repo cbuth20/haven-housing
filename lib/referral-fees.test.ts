@@ -6,6 +6,7 @@ import {
   formatFeeMonth,
   groupFeesByPlacement,
   paymentCoverage,
+  showUpcoming,
   summarizeFees,
 } from './referral-fees'
 import type { ReferralFeeLine } from '@/types/partner'
@@ -47,6 +48,25 @@ describe('feeLineState', () => {
 
   it('treats an unpaid line with no month as earned', () => {
     expect(feeLineState(line({ earned_month: null }), TODAY)).toBe('earned')
+  })
+
+  it('never treats a one-time fee as upcoming: it is earned when the lease is signed', () => {
+    expect(feeLineState(line({ fee_type: 'One-Time', earned_month: '2027-03-01' }), TODAY)).toBe('earned')
+    expect(feeLineState(line({ fee_type: 'One-Time', status: 'Paid' }), TODAY)).toBe('paid')
+  })
+})
+
+describe('showUpcoming', () => {
+  const none = { paid: 0, earned: 0, upcoming: 0 }
+  it('shows it for recurring companies, even at $0', () => {
+    expect(showUpcoming('Recurring', none)).toBe(true)
+  })
+  it('hides it for one-time companies with nothing upcoming', () => {
+    expect(showUpcoming('One-Time', none)).toBe(false)
+    expect(showUpcoming(null, none)).toBe(false)
+  })
+  it('shows it while months from earlier recurring placements are still upcoming', () => {
+    expect(showUpcoming('One-Time', { ...none, upcoming: 300 })).toBe(true)
   })
 })
 

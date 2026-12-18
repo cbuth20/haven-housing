@@ -44,6 +44,14 @@ const handler: Handler = requireAdmin(async (event) => {
 
     if (!data) return json(404, { message: 'Company not found' })
 
+    // The program came from the old account. Drop it so the old account's
+    // type and amount aren't shown against the new link; the next sync reads
+    // the new account's.
+    if ('salesforce_account_id' in changes) {
+      const { error: programError } = await supabaseAdmin.from('partner_fee_programs').delete().eq('company_id', id)
+      if (programError) console.error('Failed to clear fee program after relinking:', programError)
+    }
+
     return json(200, { company: data })
   } catch (error) {
     return errorResponse(error, 'Error updating partner company')

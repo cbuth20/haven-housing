@@ -38,12 +38,21 @@ beforeAll(async () => {
     payment_date: '2026-12-01',
   })
   if (fee.error) throw new Error(fee.error.message)
+  const programs = await admin.from('partner_fee_programs').upsert([
+    { company_id: acme.id, fee_type: 'Recurring', amount: 300 },
+    { company_id: other.id, fee_type: 'One-Time', amount: 200 },
+  ])
+  if (programs.error) throw new Error(programs.error.message)
+  const setup = await admin
+    .from('partner_setup_links')
+    .upsert({ user_id: acmeMember2.id, token_hash: `test-${acmeMember2.id}`, expires_at: '2099-01-01T00:00:00Z' })
+  if (setup.error) throw new Error(setup.error.message)
 })
 
 const ids = (rows: { id: string }[] | null) => (rows ?? []).map((r) => r.id)
 
 describe('signed-out visitors', () => {
-  it.each(['partner_companies', 'partner_members', 'referrals', 'referral_fee_payments', 'referral_fee_lines', 'partner_invites', 'partner_contact_lease'])(
+  it.each(['partner_companies', 'partner_members', 'referrals', 'referral_fee_payments', 'referral_fee_lines', 'partner_invites', 'partner_contact_lease', 'partner_setup_links', 'partner_fee_programs'])(
     'cannot read %s',
     async (table) => {
       const { data, error } = await browser().from(table).select('*').limit(1)
@@ -81,6 +90,11 @@ describe('partner member', () => {
     expect(data).toEqual([])
   })
 
+  it("cannot see the company's referral fee program", async () => {
+    const { data } = await browser(acmeMember.token).from('partner_fee_programs').select('company_id')
+    expect(data).toEqual([])
+  })
+
   it('cannot read the Salesforce error column', async () => {
     const { error } = await browser(acmeMember.token).from('referrals').select('salesforce_sync_error')
     expect(error).not.toBeNull()
@@ -112,6 +126,16 @@ describe('partner admin', () => {
     expect(ids(data).sort()).toEqual([ownReferral.id, colleagueReferral.id].sort())
   })
 
+  it("sees their own company's fee program and no other", async () => {
+    const { data } = await browser(acmeAdmin.token).from('partner_fee_programs').select('company_id, fee_type')
+    expect(data).toEqual([{ company_id: acme.id, fee_type: 'Recurring' }])
+  })
+
+  it('cannot read anyone\'s setup links', async () => {
+    const { data, error } = await browser(acmeAdmin.token).from('partner_setup_links').select('user_id')
+    expect(error ? [] : data).toEqual([])
+  })
+
   it('sees their company fees', async () => {
     const { data } = await browser(acmeAdmin.token).from('referral_fee_payments').select('company_id')
     expect(data).toEqual([{ company_id: acme.id }])
@@ -129,18 +153,24 @@ describe('partner admin', () => {
     const off = await makeCompany()
     const offAdmin = await makeUser({ company: off.id, partnerRole: 'admin' })
     await makeReferral({ company_id: off.id, submitted_by: offAdmin.id })
+    const seeded = await admin.from('partner_fee_programs').upsert({ company_id: off.id, fee_type: 'Recurring', amount: 1 })
+    if (seeded.error) throw new Error(seeded.error.message)
     await admin.from('partner_companies').update({ is_active: false }).eq('id', off.id)
     const { data } = await browser(offAdmin.token).from('referrals').select(REFERRAL_COLUMNS)
     expect(data).toEqual([])
+    const { data: program } = await browser(offAdmin.token).from('partner_fee_programs').select('company_id')
+    expect(program).toEqual([])
   })
 })
 
 describe('website account with no company', () => {
   it('sees no partner data', async () => {
     const db = browser(client.token)
-    for (const table of ['partner_companies', 'partner_members', 'referrals', 'referral_fee_payments']) {
-      const { data } = await db.from(table).select(table === 'partner_members' ? 'user_id' : 'id')
-      expect(data, table).toEqual([])
+    for (const table of ['partner_companies', 'partner_members', 'referrals', 'referral_fee_payments', 'partner_fee_programs', 'partner_setup_links']) {
+      const column = table === 'partner_members' || table === 'partner_setup_links' ? 'user_id' : table === 'partner_fee_programs' ? 'company_id' : 'id'
+      const { data, error } = await db.from(table).select(column)
+      // Either refused outright (no grant) or nothing visible.
+      expect(error ? [] : data, table).toEqual([])
     }
   })
 

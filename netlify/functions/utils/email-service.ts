@@ -48,7 +48,7 @@ export function emailLayout(content: string): string {
         <table width="600" cellpadding="0" cellspacing="0" style="background-color: #ffffff; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
           <!-- Header -->
           <tr>
-            <td style="padding: 32px 40px 20px 40px; text-align: center; background-color: #1e40af; border-radius: 8px 8px 0 0;">
+            <td style="padding: 32px 40px 20px 40px; text-align: center; background-color: #063665; border-radius: 8px 8px 0 0;">
               <h1 style="margin: 0; color: #ffffff; font-size: 22px; font-weight: 600;">
                 Haven Housing Solutions
               </h1>
@@ -104,7 +104,7 @@ export async function sendInvitationEmail({
       <table width="100%" cellpadding="0" cellspacing="0" style="margin: 28px 0;">
         <tr>
           <td align="center">
-            <a href="${magicLink}" style="display: inline-block; padding: 14px 32px; background-color: #1e40af; color: #ffffff; text-decoration: none; border-radius: 6px; font-size: 16px; font-weight: 600;">
+            <a href="${magicLink}" style="display: inline-block; padding: 14px 32px; background-color: #063665; color: #ffffff; text-decoration: none; border-radius: 6px; font-size: 16px; font-weight: 600;">
               Set Up Your Account
             </a>
           </td>
@@ -191,7 +191,7 @@ export async function sendTempPasswordEmail({
       <table width="100%" cellpadding="0" cellspacing="0" style="margin: 24px 0;">
         <tr>
           <td align="center">
-            <a href="${loginUrl}" style="display: inline-block; padding: 14px 32px; background-color: #1e40af; color: #ffffff; text-decoration: none; border-radius: 6px; font-size: 16px; font-weight: 600;">
+            <a href="${loginUrl}" style="display: inline-block; padding: 14px 32px; background-color: #063665; color: #ffffff; text-decoration: none; border-radius: 6px; font-size: 16px; font-weight: 600;">
               Sign In to Your Account
             </a>
           </td>
@@ -257,7 +257,7 @@ export function buildPasswordResetEmail(
       <table width="100%" cellpadding="0" cellspacing="0" style="margin: 28px 0;">
         <tr>
           <td align="center">
-            <a href="${escapeHtml(resetLink)}" style="display: inline-block; padding: 14px 32px; background-color: #1e40af; color: #ffffff; text-decoration: none; border-radius: 6px; font-size: 16px; font-weight: 600;">
+            <a href="${escapeHtml(resetLink)}" style="display: inline-block; padding: 14px 32px; background-color: #063665; color: #ffffff; text-decoration: none; border-radius: 6px; font-size: 16px; font-weight: 600;">
               Choose a new password
             </a>
           </td>

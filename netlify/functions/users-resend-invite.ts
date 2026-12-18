@@ -39,7 +39,7 @@ const handler: Handler = requireAdmin(async (event) => {
     // Get user profile
     const { data: profile, error: profileError } = await supabaseAdmin
       .from('user_profiles')
-      .select('email, full_name')
+      .select('email, full_name, is_onboarded')
       .eq('id', userId)
       .single()
 
@@ -51,16 +51,25 @@ const handler: Handler = requireAdmin(async (event) => {
       }
     }
 
-    // Partner company users get the partner portal invitation instead.
+    // Partner company users who haven't set up yet get the partner portal
+    // invitation instead. Once set up, they get the plain sign-in link below:
+    // a setup link would only tell them they're already set up.
     const { data: partner } = await supabaseAdmin
       .from('partner_members')
-      .select('role, partner_companies(name)')
+      .select('role, partner_companies(name, is_active)')
       .eq('user_id', userId)
       .maybeSingle()
 
-    if (partner) {
-      const company = partner.partner_companies as unknown as { name: string } | null
-      const sent = await sendPartnerInvitation(profile.email, profile.full_name, partner.role as PartnerRole, {
+    if (partner && !profile.is_onboarded) {
+      const company = partner.partner_companies as unknown as { name: string; is_active: boolean } | null
+      if (!company?.is_active) {
+        return {
+          statusCode: 400,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: "This person's company has its portal access turned off" }),
+        }
+      }
+      const sent = await sendPartnerInvitation(userId, profile.email, profile.full_name, partner.role as PartnerRole, {
         companyName: company?.name ?? 'your company',
         invitedBy: null,
       })

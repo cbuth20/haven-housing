@@ -57,6 +57,40 @@ export function linesQuery(accountIds: string[]): string {
   )
 }
 
+/** Each linked partner's referral fee program, read from its Account. */
+export function programsQuery(accountIds: string[]): string {
+  return `SELECT Id, Rebate_Type__c, Rebate_Amount__c FROM Account WHERE Id IN (${soqlIdList(accountIds)})`
+}
+
+export interface SalesforceAccountProgram {
+  Id: string
+  Rebate_Type__c: string | null
+  Rebate_Amount__c: number | null
+}
+
+export interface FeeProgramRow {
+  company_id: string
+  fee_type: string | null
+  amount: number | null
+  synced_at: string
+}
+
+/** Returns null when the account is not a linked portal company. */
+export function mapProgram(
+  record: SalesforceAccountProgram,
+  companies: CompanyByAccount,
+  syncedAt: string
+): FeeProgramRow | null {
+  const companyId = companyFor(record.Id, companies)
+  if (!companyId) return null
+  return {
+    company_id: companyId,
+    fee_type: record.Rebate_Type__c?.trim() || null,
+    amount: record.Rebate_Amount__c,
+    synced_at: syncedAt,
+  }
+}
+
 export interface SalesforceReferralRecord {
   Id: string
   Portal_Referral_Id__c: string | null

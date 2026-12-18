@@ -9,6 +9,18 @@ export interface PartnerCompany {
   updated_at: string
 }
 
+/**
+ * A company's referral fee program, copied from its Salesforce Account by the
+ * sync. Visible to Haven staff and the company's admins only.
+ */
+export interface PartnerFeeProgram {
+  company_id: string
+  /** One-Time or Recurring; null when Salesforce has none set. */
+  fee_type: string | null
+  amount: number | null
+  synced_at: string
+}
+
 export interface PartnerMembership {
   user_id: string
   company_id: string

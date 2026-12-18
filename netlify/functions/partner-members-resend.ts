@@ -13,7 +13,7 @@ import { errorResponse, json, preflight } from './utils/http'
 
 /**
  * Emails a new setup link to someone who was invited but has not set up their
- * account yet. The old link stops mattering; the new one works on its own.
+ * account yet. The new link replaces the old one, which stops working.
  *
  * - Haven admins can resend to anyone on any team.
  * - Company admins can resend to anyone on their own team.
@@ -56,7 +56,7 @@ const handler: Handler = requireAuth(async (event) => {
     }
 
     const company = target.partner_companies as unknown as { name: string } | null
-    const sent = await sendPartnerInvitation(profile.email, profile.full_name, target.role as PartnerRole, {
+    const sent = await sendPartnerInvitation(targetId, profile.email, profile.full_name, target.role as PartnerRole, {
       companyName: company?.name ?? 'your company',
       invitedBy: await inviterName(event.userId, event.userRole),
     })

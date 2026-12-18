@@ -47,6 +47,8 @@ const handler: Handler = requireAuth(async (event) => {
     }
 
     const { error } = await supabaseAdmin.from('partner_members').delete().eq('user_id', targetId)
+    // An invitation they hadn't used yet goes too.
+    if (!error) await supabaseAdmin.from('partner_setup_links').delete().eq('user_id', targetId)
 
     if (error) {
       console.error('Failed to remove partner member:', error)

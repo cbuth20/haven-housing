@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildPartnerInvitationEmail, buildPartnerJoinEmail } from './partner-emails'
 
-const LINK = 'https://example.test/auth/callback?token_hash=abc&type=magiclink'
+const LINK = 'https://example.test/setup?token=abc'
 
 const details = {
   to: 'jane@acme.test',
@@ -21,6 +21,7 @@ describe('buildPartnerInvitationEmail', () => {
     )
     expect(email.text).toContain('ask Avery Admin or Haven Housing Solutions to send a new invitation')
     expect(email.text).toContain(`Set up your account: ${LINK}`)
+    expect(email.text).toContain('The button expires in 7 days.')
     expect(email.html).toContain('Set up your account')
   })
 
@@ -48,6 +49,12 @@ describe('buildPartnerInvitationEmail', () => {
       const email = buildPartnerInvitationEmail({ ...details, role }, LINK)
       expect(`${email.subject} ${email.text} ${email.html}`.toLowerCase()).not.toContain('rebate')
     }
+  })
+
+  it('uses Haven navy for the button', () => {
+    const email = buildPartnerInvitationEmail(details, LINK)
+    expect(email.html).toContain('background-color: #063665')
+    expect(email.html).not.toContain('#1e40af')
   })
 
   it('escapes names in the HTML', () => {
