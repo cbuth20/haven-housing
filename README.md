@@ -19,7 +19,7 @@ A comprehensive property management platform for insurance, corporate, and gover
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 24
 - npm or yarn
 - Supabase account
 - Google Maps API key (for property search)
@@ -61,27 +61,28 @@ A comprehensive property management platform for insurance, corporate, and gover
    # Walk Score
    NEXT_PUBLIC_WALKSCORE_API_KEY=your-walkscore-api-key
 
-   # Salesforce (optional, configure when ready)
-   SALESFORCE_LOGIN_URL=https://login.salesforce.com
-   SALESFORCE_USERNAME=your-salesforce-username
-   SALESFORCE_PASSWORD=your-salesforce-password
-   SALESFORCE_SECURITY_TOKEN=your-salesforce-token
    ```
+
+   `.env.example` also lists the optional ones: Turnstile, Salesforce (one
+   login for leads, a separate one for the partner portal) and Postmark.
 
 4. **Set up Supabase**
 
-   Run the database migrations in order:
+   For local work, start Docker Desktop and run the local stack:
    ```bash
-   # Using Supabase CLI
-   supabase db push
-
-   # Or manually in Supabase SQL Editor:
-   # 1. Run supabase/migrations/001_initial_schema.sql
-   # 2. Run supabase/migrations/002_rls_policies.sql
-   # 3. Run supabase/migrations/003_helper_functions.sql
+   supabase start      # first run applies every migration and the seed data
+   supabase db reset   # start again from a clean database
    ```
 
-   Create a storage bucket for property photos:
+   Point `.env.local` at the URL and keys it prints. Sample sign-ins are at
+   the top of `supabase/seed.sql`.
+
+   Don't run `supabase db push`, `supabase config push` or `supabase link`
+   for local work: the hosted project is production.
+
+   For a new hosted project, apply everything in `supabase/migrations/` in
+   order and create a storage bucket for property photos:
+
    - Go to Supabase Dashboard → Storage
    - Create a new bucket named `property-photos`
    - Set it to public
@@ -93,10 +94,15 @@ A comprehensive property management platform for insurance, corporate, and gover
 
    Open [http://localhost:3000](http://localhost:3000)
 
-6. **Test Netlify Functions locally**
+   This serves pages only; calls to `/.netlify/functions/*` return 404.
+
+6. **Run the site with Netlify Functions**
    ```bash
-   netlify dev
+   netlify dev --offline --port 8888 --target-port 3000 --command "npx next dev -p 3000"
    ```
+
+   Open [http://localhost:8888](http://localhost:8888). Keep `--offline`: it
+   stops the CLI from loading the production environment variables.
 
 ## 📁 Project Structure
 
@@ -111,6 +117,8 @@ haven-housing/
 │   ├── services/                 # Service pages with forms
 │   ├── contact/                  # Contact page
 │   ├── submit-property/          # Public property submission
+│   ├── portal/                   # Partner referral portal
+│   ├── setup/, join/             # Partner invitation links
 │   └── admin/                    # Admin dashboard
 ├── components/                   # React components
 │   ├── common/                   # Reusable UI components
@@ -136,6 +144,13 @@ haven-housing/
 
 - **Admin**: Full access to all features including property management, user management, and submission review
 - **Client**: Can view properties and submit inquiries (default role)
+
+Partner companies have their own roles, kept in `partner_members`:
+
+- **Company admin**: Sees all of the company's referrals and its referral fees, invites people, and can make a member an admin
+- **Member**: Submits referrals and sees only their own; never sees referral fees
+
+Only Haven staff can change a company admin back to a member or remove them.
 
 ### Creating Your First Admin User
 
@@ -167,6 +182,10 @@ The application uses a multi-layer security approach:
 - **form_submissions**: All form submissions (insurance, corporate, government, contact)
 - **points_of_contact**: Property contact persons
 - **property_pocs**: Many-to-many junction table
+- **partner_companies**, **partner_members**: Partner companies and who belongs to them
+- **partner_invites**, **partner_setup_links**: Hashed 7-day invitation links, for existing accounts and new people
+- **referrals**: Partner referrals, sent to Salesforce and kept in step with it
+- **referral_fee_lines**, **referral_fee_payments**, **partner_fee_programs**: Copies of fee data from Salesforce
 
 ### Key Features
 
@@ -301,8 +320,14 @@ All form submission endpoints are public (no authentication required):
 ### Running Tests
 
 ```bash
-npm test
+npm test                   # unit tests
+npm run test:integration   # needs the local Supabase stack running
+npm run test:e2e           # browser tests; also needs the local stack
 ```
+
+The browser tests start their own `netlify dev` on port 8888, so stop yours
+first. GitHub Actions runs all of these, plus lint, types and the build
+(`.github/workflows/ci.yml`).
 
 ### Linting
 
@@ -326,19 +351,21 @@ npm start
 3. Enable these APIs:
    - Maps JavaScript API
    - Geocoding API
-   - Places API
+   - Places API (New)
 4. Create API credentials
 5. Add your domain to API restrictions
 6. Copy API key to `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`
 
-### Salesforce Setup (Optional)
+### Salesforce
 
-The Salesforce integration is currently a placeholder. When ready to implement:
+Two separate logins, both using the client credentials flow:
 
-1. Create a Connected App in Salesforce
-2. Generate API credentials
-3. Add credentials to environment variables
-4. Implement sync logic in `netlify/functions/utils/salesforce-client.ts`
+- **Leads** (`SALESFORCE_*`): website form submissions.
+- **Partner portal** (`SALESFORCE_PORTAL_*`): sends referrals, links members to Contacts, and reads back statuses and referral fees. It syncs hourly (`partner-sync-scheduled`) and from the "Sync with Salesforce" button on the admin Partners page.
+
+Salesforce is where fee types, amounts, statuses and payments are changed; the portal only reads them.
+
+Before the portal goes live, follow the [launch checklist](docs/partner-portal-launch-checklist.md).
 
 ## 📋 Features Checklist
 
@@ -351,21 +378,19 @@ The Salesforce integration is currently a placeholder. When ready to implement:
 - ✅ Netlify Functions setup
 - ✅ Property CRUD APIs
 - ✅ Form submission handlers
-- ✅ Salesforce integration placeholders
+- ✅ Salesforce lead integration
 - ✅ Professional homepage and navigation
 - ✅ Responsive layout with header/footer
+- ✅ Property search with Google Maps, and property detail pages
+- ✅ Service pages with forms
+- ✅ Property submission and review
+- ✅ Admin dashboard, property and user management
+- ✅ Photo upload, bulk import (CSV/Excel with photos) and export
+- ✅ Partner referral portal (on the `partner-portal` branch, not yet live)
 
 ### To Be Implemented
 
-- ⏳ Admin property management interface
-- ⏳ Property search with Google Maps
-- ⏳ Property detail pages
-- ⏳ Service pages with forms
-- ⏳ Property submission workflow
-- ⏳ Photo upload functionality
-- ⏳ Admin dashboard
-- ⏳ User management interface
-- ⏳ Complete Salesforce integration
+- ⏳ Reason shown on voided referral fees (needs a Salesforce field)
 
 ## 🐛 Troubleshooting
 

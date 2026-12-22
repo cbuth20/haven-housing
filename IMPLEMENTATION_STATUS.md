@@ -1,5 +1,8 @@
 # Haven Housing Solutions - Implementation Status
 
+> Kept for history: this is the status at the end of Phase 1. For the current
+> state, see [README.md](README.md).
+
 ## ✅ Completed (Phase 1: Foundation)
 
 ### 1. Project Initialization ✅
