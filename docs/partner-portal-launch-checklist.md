@@ -40,7 +40,8 @@ and CI passes. Unticked items are not confirmed yet.
 Merrick's sandbox setup is deployed to production:
 
 - [ ] The `Referral__c`, `Rebate__c` and `Rebate_Payment__c` objects with
-  their fields, including `Rebate__c.Placement_Key__c` and the "Already
+  their fields, including `Rebate__c.Placement_Key__c`,
+  `Rebate__c.Void_Reason__c` (the fees sync fails without it) and the "Already
   Received" Referral status.
 - [ ] The flows, including the one that creates rebates when a lease is
   executed ("Case (After Save) - Create Rebates on Lease Executed").
@@ -74,9 +75,6 @@ Then:
 
 ## Not needed for launch
 
-- An optional reason on voided fees. It waits on a Void Reason field on
-  `Rebate__c` that the integration login can read (not there in the sandbox
-  as of 2026-12-22), then needs adding to the sync and the fees page.
 - Invitations for non-partner accounts, sent from the admin Users page, still
   use a sign-in link that expires after 1 hour. Partner invitations last
   7 days.

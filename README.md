@@ -388,10 +388,6 @@ Before the portal goes live, follow the [launch checklist](docs/partner-portal-l
 - ✅ Photo upload, bulk import (CSV/Excel with photos) and export
 - ✅ Partner referral portal (on the `partner-portal` branch, not yet live)
 
-### To Be Implemented
-
-- ⏳ Reason shown on voided referral fees (needs a Salesforce field)
-
 ## 🐛 Troubleshooting
 
 ### Build Errors

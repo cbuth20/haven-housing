@@ -303,6 +303,8 @@ CREATE TABLE referral_fee_lines (
   -- Open, Paid or Void. Not constrained so Salesforce can add a value; the
   -- partner policy below shows only the three known ones.
   status TEXT NOT NULL,
+  -- Why Haven voided the fee, shown to the partner. Set only on Void lines.
+  void_reason TEXT,
   -- First day of the month the fee is earned in.
   earned_month DATE,
   period_start DATE,

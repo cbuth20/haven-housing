@@ -52,7 +52,7 @@ export function linesQuery(accountIds: string[]): string {
     'SELECT Id, Partner__c, Referral__c, Referral__r.Portal_Referral_Id__c, ' +
     'Referral__r.Insured_Name__c, Referral__r.Claim_Number__c, Placement_Key__c, Type__c, ' +
     'Status__c, Earned_Month__c, Period_Start__c, Period_End__c, Days__c, Rate__c, ' +
-    'Amount__c, Paid_Date__c, Rebate_Payment__c FROM Rebate__c ' +
+    'Amount__c, Paid_Date__c, Rebate_Payment__c, Void_Reason__c FROM Rebate__c ' +
     `WHERE Partner__c IN (${soqlIdList(accountIds)})`
   )
 }
@@ -134,6 +134,8 @@ export interface SalesforceLineRecord {
   Amount__c: number | null
   Paid_Date__c: string | null
   Rebate_Payment__c: string | null
+  /** Picklist, required in Salesforce when the status is Void. */
+  Void_Reason__c: string | null
 }
 
 export interface FeePaymentRow {
@@ -157,6 +159,7 @@ export interface FeeLineRow {
   claim_number: string | null
   fee_type: string | null
   status: string
+  void_reason: string | null
   earned_month: string | null
   period_start: string | null
   period_end: string | null
@@ -244,6 +247,8 @@ export function mapLine(record: SalesforceLineRecord, context: LineContext): Fee
     claim_number: record.Referral__r?.Claim_Number__c?.trim() || null,
     fee_type: record.Type__c,
     status: record.Status__c ?? 'Unknown',
+    // A line reopened in Salesforce may keep its old reason; partners must not see it.
+    void_reason: record.Status__c === 'Void' ? record.Void_Reason__c?.trim() || null : null,
     earned_month: record.Earned_Month__c,
     period_start: record.Period_Start__c,
     period_end: record.Period_End__c,

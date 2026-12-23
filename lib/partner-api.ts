@@ -167,7 +167,7 @@ export async function fetchReferralFeeLines(): Promise<ReferralFeeLine[]> {
     supabase
       .from('referral_fee_lines')
       .select(
-        'id, salesforce_placement_id, referral_id, insured_name, claim_number, fee_type, status, earned_month, period_start, period_end, days, rate, amount, paid_date, payment_id'
+        'id, salesforce_placement_id, referral_id, insured_name, claim_number, fee_type, status, void_reason, earned_month, period_start, period_end, days, rate, amount, paid_date, payment_id'
       )
       .order('earned_month')
       .order('id')

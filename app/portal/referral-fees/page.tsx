@@ -109,6 +109,9 @@ function PlacementCard({ placement, today }: { placement: FeePlacement; today: D
                         {formatFeeDate(line.paid_date)}
                       </span>
                     )}
+                    {state === 'voided' && line.void_reason && (
+                      <span className="block text-xs text-gray-500 mt-1">{line.void_reason}</span>
+                    )}
                   </td>
                 </tr>
               )

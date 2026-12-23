@@ -42,6 +42,7 @@ const line: SalesforceLineRecord = {
   Amount__c: 170,
   Paid_Date__c: null,
   Rebate_Payment__c: null,
+  Void_Reason__c: null,
 }
 
 const context: LineContext = {
@@ -132,6 +133,7 @@ describe('mapLine', () => {
       amount: 170,
       paid_date: null,
       payment_id: null,
+      void_reason: null,
       synced_at: NOW,
     })
   })
@@ -143,6 +145,13 @@ describe('mapLine', () => {
     )
     expect(row?.payment_id).toBe('p-1')
     expect(row?.paid_date).toBe('2027-02-05')
+  })
+
+  it('keeps the reason a line was voided, and drops one left on a reopened line', () => {
+    const reason = { Void_Reason__c: 'Lease ended early' }
+    expect(mapLine({ ...line, ...reason, Status__c: 'Void' }, context)?.void_reason).toBe('Lease ended early')
+    expect(mapLine({ ...line, ...reason, Status__c: 'Open' }, context)?.void_reason).toBeNull()
+    expect(mapLine({ ...line, Status__c: 'Void' }, context)?.void_reason).toBeNull()
   })
 
   it('keeps a phoned-in referral, which has no Referral record', () => {

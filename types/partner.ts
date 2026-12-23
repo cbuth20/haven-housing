@@ -98,6 +98,8 @@ export interface ReferralFeeLine {
   fee_type: string | null
   /** Open, Paid or Void (set by Salesforce). */
   status: string
+  /** Why the fee was voided. Null unless the status is Void. */
+  void_reason: string | null
   /** First day of the month the fee is earned in, as YYYY-MM-DD. */
   earned_month: string | null
   period_start: string | null

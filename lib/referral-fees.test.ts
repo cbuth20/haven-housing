@@ -30,6 +30,7 @@ function line(overrides: Partial<ReferralFeeLine>): ReferralFeeLine {
     amount: 170,
     paid_date: null,
     payment_id: null,
+    void_reason: null,
     ...overrides,
   }
 }

@@ -105,3 +105,5 @@ INSERT INTO referral_fee_lines (company_id, salesforce_id, referral_id, salesfor
   -- Another company's line: must never show for Acme.
   ('c0000000-0000-4000-8000-000000000002', 'a01000000000012AAA', NULL, '500000000000005AAA', 'Other Company Insured', 'OTH-1',
    'One-Time', 'Open', '2026-12-01', NULL, NULL, NULL, 400, 400.00, NULL, NULL);
+
+UPDATE referral_fee_lines SET void_reason = 'Lease ended early' WHERE status = 'Void';

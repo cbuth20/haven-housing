@@ -223,15 +223,22 @@ describe('the partner sync', () => {
       Period_Start__c: '2027-01-15', Period_End__c: '2027-01-31', Days__c: 17, Rate__c: 300, Amount__c: 170,
       Paid_Date__c: '2027-02-05', Rebate_Payment__c: payment.Id,
     })
+    org.add('Rebate__c', {
+      Partner__c: account, Placement_Key__c: '500000000000009AAA', Type__c: 'Recurring', Status__c: 'Void',
+      Void_Reason__c: 'Lease ended early', Earned_Month__c: '2027-02-01', Amount__c: 300,
+    })
     org.add('Rebate_Payment__c', { Partner__c: account, Status__c: 'Draft', Amount__c: 999 })
 
     const result = await runPartnerSync(25_000)
     expect(result.errors).toEqual([])
 
     const { data: payments } = await browser(companyAdmin.token).from('referral_fee_payments').select('amount').eq('company_id', company.id)
-    const { data: lines } = await browser(companyAdmin.token).from('referral_fee_lines').select('amount, status, referral_id').eq('company_id', company.id)
+    const { data: lines } = await browser(companyAdmin.token).from('referral_fee_lines').select('amount, status, referral_id, void_reason').eq('company_id', company.id).order('earned_month')
     expect(payments).toEqual([{ amount: 170 }])
-    expect(lines).toEqual([{ amount: 170, status: 'Paid', referral_id: referral.id }])
+    expect(lines).toEqual([
+      { amount: 170, status: 'Paid', referral_id: referral.id, void_reason: null },
+      { amount: 300, status: 'Void', referral_id: null, void_reason: 'Lease ended early' },
+    ])
 
     const { data: memberSees } = await browser(member.token).from('referral_fee_lines').select('id').eq('company_id', company.id)
     expect(memberSees).toEqual([])
