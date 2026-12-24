@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { getAuthHeaders } from '@/lib/auth-headers'
 import { LoadingSpinner } from '@/components/common/LoadingSpinner'
 import { Button } from '@/components/common/Button'
 import { CheckCircleIcon, XCircleIcon, ClockIcon } from '@heroicons/react/24/outline'
@@ -43,10 +44,16 @@ export default function SubmissionsPage() {
     if (!confirm('Approve?')) return
     setIsProcessing(true)
     try {
-      await fetch('/.netlify/functions/property-submission-approve', {
+      const response = await fetch('/.netlify/functions/property-submission-approve', {
         method: 'POST',
+        headers: await getAuthHeaders(),
         body: JSON.stringify({ submissionId: sub.id, notes }),
       })
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}))
+        alert(data.message || data.error || 'Something went wrong. Please try again.')
+        return
+      }
       alert('Approved!')
       setSelected(null)
       setNotes('')
@@ -60,10 +67,16 @@ export default function SubmissionsPage() {
     if (!confirm('Reject this submission?')) return
     setIsProcessing(true)
     try {
-      await fetch('/.netlify/functions/property-submission-reject', {
+      const response = await fetch('/.netlify/functions/property-submission-reject', {
         method: 'POST',
+        headers: await getAuthHeaders(),
         body: JSON.stringify({ submissionId: sub.id, notes }),
       })
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}))
+        alert(data.message || data.error || 'Something went wrong. Please try again.')
+        return
+      }
       alert('Rejected')
       setSelected(null)
       setNotes('')

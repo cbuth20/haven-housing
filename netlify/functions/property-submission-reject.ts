@@ -1,12 +1,14 @@
 import { Handler } from '@netlify/functions'
 import { createClient } from '@supabase/supabase-js'
+import { requireAdmin } from './utils/auth-middleware'
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
 )
 
-export const handler: Handler = async (event) => {
+// Haven staff only.
+export const handler: Handler = requireAdmin(async (event) => {
   if (event.httpMethod !== 'POST') {
     return { statusCode: 405, body: 'Method Not Allowed' }
   }
@@ -35,4 +37,4 @@ export const handler: Handler = async (event) => {
       body: JSON.stringify({ error: error.message }),
     }
   }
-}
+})
